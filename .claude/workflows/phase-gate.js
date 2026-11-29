@@ -71,7 +71,9 @@ if (!Number.isSafeInteger(DOCTOR_TIMEOUT_MS) || DOCTOR_TIMEOUT_MS < 1 || DOCTOR_
 const MAX_OUTPUT_BYTES = 64 * 1024 * 1024;
 const outputLimit = Number(process.env.PHASE_GATE_MAX_OUTPUT_BYTES ?? MAX_OUTPUT_BYTES);
 if (!Number.isSafeInteger(outputLimit) || outputLimit < 1 || outputLimit > MAX_OUTPUT_BYTES) {
-  die(1, "ERROR: PHASE_GATE_MAX_OUTPUT_BYTES must be a positive integer up to 67108864");
+  // Not die(): it throws, and nothing catches a throw at module load, so the message came with a stack trace.
+  console.error("ERROR: PHASE_GATE_MAX_OUTPUT_BYTES must be a positive integer up to 67108864");
+  process.exit(1);
 }
 
 // Share one pipe for both streams so a summary cannot be reconstructed from
