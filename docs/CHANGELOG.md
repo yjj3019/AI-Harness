@@ -25,7 +25,7 @@
   - 신뢰 집합 경로를 이름으로 지목하는 인라인 인터프리터 프로그램(`python -c`, `node -e`, `bash -c`, `pwsh -Command`)을 거부한다. 경로를 변수로 조립하면 여전히 잡지 못한다.
 - `scripts/skill-audit.js`: 탐지 항목의 심각도가 버려져 CRITICAL·HIGH 패턴이 모두 `[MEDIUM]`으로 출력되고 집계도 "0 critical, 0 high"로 나왔다. 심각도를 그대로 전달한다. PowerShell 설치 파이프 패턴에 긴 cmdlet 이름을 더했다.
 - `scripts/memory-guard.js`: 따로 복사해 둔 토큰 목록이 저장소 스캔보다 뒤처져 `ASIA…`, `gho_`, `sk-ant-`, `hf_`, 결제 키를 놓쳤다. `secret-scan.js`의 목록을 가져다 쓴다(세 도구가 한 목록). Windows에서 하위 폴더의 파일이 저장소 루트 기준 링크(`[[b/y]]`)를 쓰면 깨진 링크로 잘못 판정하던 것을 고쳤다(경로 구분자).
-- `phase-gate.js`: `PHASE_GATE_MAX_OUTPUT_BYTES`가 잘못된 값이면 스택 추적 대신 한 줄 오류로 끝난다(종료 코드는 전과 같이 1). 빈 문자열은 지정하지 않은 것으로 본다. 게이트 판정은 바꾸지 않았다.
+- `phase-gate.js`: `PHASE_GATE_MAX_OUTPUT_BYTES`가 잘못된 값이면 스택 추적 대신 한 줄 오류로 끝난다(종료 코드는 전과 같이 1). 빈 문자열도 전과 같이 잘못된 값이다. 게이트 판정은 바꾸지 않았다.
 - `tests/run-all.sh`: 문법 검사에 `.codex/hooks/*.sh`와 `.codex/hooks.json`을 넣었다(이전에는 CI의 다른 작업에서만 검사했다).
 - `README.md`: "Testing: prerequisites" 절에서 코드 표기가 깨져 있었다(`tests/run-all.sh`의 첫 글자가 탭으로, `node --test`의 첫 글자가 줄바꿈으로, `bash`의 첫 글자가 백스페이스 문자로 바뀌고 역따옴표가 사라짐). 원래 표기로 되돌렸다.
 - 문서: `docs/architecture-spec.md`의 훅 설명, `docs/HANDOFF.md`의 기준 상태와 다음 단계, 이 파일의 머리말(병합된 항목의 PR 번호와 날짜), `docs/VERSIONING.md`의 현재 버전 절을 실제 상태에 맞췄다. run 10~21 기록은 `docs/HANDOFF-history-2026-11-20.md`로 그대로 옮겼다.
