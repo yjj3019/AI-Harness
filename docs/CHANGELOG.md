@@ -18,13 +18,14 @@
   - 디스크 명령을 래퍼 뒤에서도 찾는다(`sudo -n dd ... of=/dev/sda`, `env mkfs.ext4`). PowerShell·cmd의 `Format-Volume`, `Clear-Disk`, `format D:`를 더했다.
   - PowerShell·cmd 재귀 삭제를 래퍼 뒤에서도 찾는다: `cmd /c rd /s /q C:\Users`, `powershell -Command Remove-Item -Recurse ...`.
   - `find`의 삭제 동작: 넓은 대상이면 막고, 작업 폴더는 이름·경로·시간·크기 조건이 없을 때만 막는다(`find . -delete`는 차단, `find . -name '*.tmp' -delete`는 허용).
+  - 리뷰(run 23, 1차 REJECTED)에서 나온 것을 고쳤다. `$(cat <<'EOF' ... EOF)`로 넘기는 커밋 메시지·PR 본문은 `cat`이 읽는 글이므로 종결 줄까지 명령으로 읽지 않는다(종결 줄 뒤, 따옴표 없는 heredoc 안의 `$(...)`, `bash <<EOF`는 그대로 검사한다). 인터프리터 뒤에 줄바꿈이나 리다이렉트가 와도 막는다(`curl ... | python3 2>&1`). `--exclude=.env`와 `grep`·`sed`·`awk`의 패턴 인수(`grep 'KEY=.*' file`)는 읽는 파일이 아니므로 `.env` 가드에서 뺐다. 치환이 검사 한도(64개)를 넘으면 건너뛰지 않고 거부한다. `bash --rcfile x -c "..."`의 스크립트도 검사한다.
 - 훅 `evidence-guard.sh`(Claude·Codex 동일): 서브에이전트가 신뢰 집합 경로에 쓰는 명령의 목록을 넓혔다.
   - PowerShell·cmd: `Clear-Content`, `Tee-Object`, `Set-ItemProperty`, 별칭(`sc`, `ni`, `del`, `ren`, `copy`, `move` 등), .NET 파일 API(`WriteAllText`, `[IO.File]::Delete(`). 이전에는 서브에이전트가 `Clear-Content .claude/hooks/evidence-guard.sh`로 가드를 비우거나, 트리 해시 밖에 있는 `.claude/settings.local.json`을 `ni`로 만들 수 있었다.
   - 편집기와 제자리 수정: `awk -i inplace`, `ruby -i`, `ed`, `ex`, `vim -c`, `git update-index`.
   - 신뢰 집합 경로를 이름으로 지목하는 인라인 인터프리터 프로그램(`python -c`, `node -e`, `bash -c`, `pwsh -Command`)을 거부한다. 경로를 변수로 조립하면 여전히 잡지 못한다.
 - `scripts/skill-audit.js`: 탐지 항목의 심각도가 버려져 CRITICAL·HIGH 패턴이 모두 `[MEDIUM]`으로 출력되고 집계도 "0 critical, 0 high"로 나왔다. 심각도를 그대로 전달한다. PowerShell 설치 파이프 패턴에 긴 cmdlet 이름을 더했다.
 - `scripts/memory-guard.js`: 따로 복사해 둔 토큰 목록이 저장소 스캔보다 뒤처져 `ASIA…`, `gho_`, `sk-ant-`, `hf_`, 결제 키를 놓쳤다. `secret-scan.js`의 목록을 가져다 쓴다(세 도구가 한 목록). Windows에서 하위 폴더의 파일이 저장소 루트 기준 링크(`[[b/y]]`)를 쓰면 깨진 링크로 잘못 판정하던 것을 고쳤다(경로 구분자).
-- `phase-gate.js`: `PHASE_GATE_MAX_OUTPUT_BYTES`가 잘못된 값이면 스택 추적 대신 한 줄 오류로 끝난다(종료 코드는 전과 같이 1). 게이트 판정은 바꾸지 않았다.
+- `phase-gate.js`: `PHASE_GATE_MAX_OUTPUT_BYTES`가 잘못된 값이면 스택 추적 대신 한 줄 오류로 끝난다(종료 코드는 전과 같이 1). 빈 문자열은 지정하지 않은 것으로 본다. 게이트 판정은 바꾸지 않았다.
 - `tests/run-all.sh`: 문법 검사에 `.codex/hooks/*.sh`와 `.codex/hooks.json`을 넣었다(이전에는 CI의 다른 작업에서만 검사했다).
 - `README.md`: "Testing: prerequisites" 절에서 코드 표기가 깨져 있었다(`tests/run-all.sh`의 첫 글자가 탭으로, `node --test`의 첫 글자가 줄바꿈으로, `bash`의 첫 글자가 백스페이스 문자로 바뀌고 역따옴표가 사라짐). 원래 표기로 되돌렸다.
 - 문서: `docs/architecture-spec.md`의 훅 설명, `docs/HANDOFF.md`의 기준 상태와 다음 단계, 이 파일의 머리말(병합된 항목의 PR 번호와 날짜), `docs/VERSIONING.md`의 현재 버전 절을 실제 상태에 맞췄다. run 10~21 기록은 `docs/HANDOFF-history-2026-11-20.md`로 그대로 옮겼다.
