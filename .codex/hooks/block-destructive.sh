@@ -132,19 +132,35 @@ command_index() {
   cmd_i=$i
 }
 env_read_guard() {
-  local i=0 name word first tail
+  local i=0 name word first tail pattern_cmd=0 pattern_seen=0 is_pattern prev=''
   [ "${#words[@]}" -gt 0 ] || return 0
   command_index; i=$cmd_i
   name=${words[$i]:-}; name=${name##*/}
   shopt -s nocasematch
   case "$name" in
-    cat|bat|less|more|head|tail|grep|egrep|fgrep|rg|sed|awk|gawk|cut|sort|uniq|tr|od|xxd|hexdump|strings|base64|nl|tac|rev|diff|cmp|source|.|cp|mv|ln|copy|type|gc|get-content|select-string|sls|more.com) ;;
+    # These take a pattern or script before the files: `grep 'KEY=.*' file` names no dot file.
+    grep|egrep|fgrep|rg|sed|awk|gawk|select-string|sls) pattern_cmd=1 ;;
+    cat|bat|less|more|head|tail|cut|sort|uniq|tr|od|xxd|hexdump|strings|base64|nl|tac|rev|diff|cmp|source|.|cp|mv|ln|copy|type|gc|get-content|more.com) ;;
     # Commands that copy the bytes somewhere else: archives, raw copies and uploads (`curl -F f=@.env`).
     tar|zip|7z|gzip|bzip2|xz|zstd|dd|scp|sftp|rsync|curl|wget|nc|ncat|paste|tee|split|install|openssl|gpg) ;;
     *) shopt -u nocasematch; return 0 ;;
   esac
   for ((i=i + 1; i<${#words[@]}; i++)); do
     word=${words[$i]}
+    # An exclusion names what is left out (`tar --exclude=.env`, `rsync --exclude '.*'`), not what is read.
+    case "$word" in
+      --exclude=*|--exclude-dir=*) prev=$word; continue ;;
+      --exclude|--exclude-dir) prev=$word; i=$((i + 1)); continue ;;
+    esac
+    # The pattern argument of grep, sed and awk (the first operand, or the value of -e) is not a path, so the
+    # wildcard check below skips it. A literal secrets file name is still refused there.
+    is_pattern=0
+    if [ "$pattern_cmd" -eq 1 ]; then
+      if [[ "$prev" == -e || "$prev" == --regexp || "$prev" == --expression ]]; then is_pattern=1; pattern_seen=1
+      elif [ "$pattern_seen" -eq 0 ] && [[ "$word" != -* ]]; then is_pattern=1; pattern_seen=1
+      fi
+    fi
+    prev=$word
     # The path may follow `<`, `name=` (--file=, if=, -F f=@...) or `@` (curl uploads, scp user@host:path).
     word=${word//\\//}; word=${word#<}; word=${word##*=}; word=${word##*@}
     tail=${word##*/}
@@ -158,7 +174,7 @@ env_read_guard() {
         # A wildcard that the shell can expand to the secrets file (`cat .env*`, `cat .en?`, `cat .e*`).
         # The word is used as a pattern here, never executed. A pattern must start with a literal dot to
         # match a dot file, so `cat *` is not affected.
-        if [[ .env == $tail || .env.local == $tail || .env.production == $tail ]]; then
+        if [ "$is_pattern" -eq 0 ] && [[ .env == $tail || .env.local == $tail || .env.production == $tail ]]; then
           shopt -u nocasematch; deny "a wildcard that expands to an environment secrets file"
         fi ;;
     esac
@@ -193,7 +209,7 @@ check_find() { # check_find <index of the find word>
       -exec|-execdir|-ok|-okdir)
         base=${words[$((j + 1))]:-}; base=${base##*/}
         case "$base" in rm|rmdir|shred|unlink) has_delete=1 ;; esac ;;
-      -name|-iname|-path|-ipath|-wholename|-iwholename|-regex|-iregex|-newer|-mtime|-mmin|-ctime|-cmin|-atime|-amin|-size|-user|-group|-perm|-empty|-lname|-samefile|-inum) has_filter=1 ;;
+      -name|-iname|-path|-ipath|-wholename|-iwholename|-regex|-iregex|-newer*|-mtime|-mmin|-ctime|-cmin|-atime|-amin|-size|-user|-group|-perm|-empty|-lname|-samefile|-inum) has_filter=1 ;;
     esac
     j=$((j + 1))
   done
@@ -220,7 +236,7 @@ check_simple_command() {
       # `bash -c "rm -rf ~"`: the script is one quoted word here, so it is queued and scanned as a command.
       for ((j=i + 1; j<${#words[@]}; j++)); do
         word=${words[$j]}
-        if [[ "$word" == -o || "$word" == -O || "$word" == +o || "$word" == +O ]]; then j=$((j + 1)); continue; fi
+        if [[ "$word" == -o || "$word" == -O || "$word" == +o || "$word" == +O || "$word" == --rcfile || "$word" == --init-file ]]; then j=$((j + 1)); continue; fi
         if [[ "$word" =~ $re_dash_c ]]; then
           if [ -n "${words[$((j + 1))]:-}" ]; then subst_bodies+=("${words[$((j + 1))]}"); fi
           break
@@ -409,14 +425,48 @@ collect_substitutions() { # collect_substitutions <text>
 scan_command "$cmd"
 collect_substitutions "$cmd"
 # Bodies can nest (and `sh -c` scripts can hold substitutions); the queue is bounded.
+#
+# `$(cat <<'EOF' ... EOF)` is the usual way to pass a commit message or a pull request body: the lines up to the
+# terminator are text for cat, not commands, so they are not scanned (a message may name `rm -rf ~`). Only the
+# exact form "cat, heredoc operator, delimiter, end of line" is treated this way; anything after the terminator
+# is scanned. With an unquoted delimiter the shell still runs substitutions inside the text, so those are collected.
+re_cat_heredoc='^[[:space:]]*cat[[:space:]]*<<-?[[:space:]]*(["'"'"'\\]?)([A-Za-z_][A-Za-z0-9_]*)["'"'"']?[[:blank:]]*'$'\r''?$'
+heredoc_rest=''
+strip_cat_heredoc() { # strip_cat_heredoc <body>; returns 0 and sets heredoc_rest/heredoc_quoted when the form matches
+  local body=$1 first rest line delim
+  case "$body" in *$'\n'*) ;; *) return 1 ;; esac
+  first=${body%%$'\n'*}
+  [[ "$first" =~ $re_cat_heredoc ]] || return 1
+  heredoc_quoted=0; [ -n "${BASH_REMATCH[1]}" ] && heredoc_quoted=1
+  delim=${BASH_REMATCH[2]}
+  rest=${body#*$'\n'}
+  heredoc_rest=''
+  while :; do
+    line=${rest%%$'\n'*}
+    line=${line%$'\r'}
+    while [[ "$line" == $'\t'* ]]; do line=${line#$'\t'}; done
+    if [[ "$line" == "$delim" ]]; then
+      case "$rest" in *$'\n'*) heredoc_rest=${rest#*$'\n'} ;; esac
+      return 0
+    fi
+    case "$rest" in *$'\n'*) rest=${rest#*$'\n'} ;; *) return 0 ;; esac
+  done
+}
+heredoc_quoted=0
 sb=0
 while [ "$sb" -lt "${#subst_bodies[@]}" ] && [ "$sb" -lt 64 ]; do
   body=${subst_bodies[$sb]}
   sb=$((sb + 1))
   [ -n "$body" ] || continue
+  if strip_cat_heredoc "$body"; then
+    if [ -n "$heredoc_rest" ]; then scan_command "$heredoc_rest"; fi
+    if [ "$heredoc_quoted" -eq 1 ]; then collect_substitutions "$heredoc_rest"; else collect_substitutions "$body"; fi
+    continue
+  fi
   scan_command "$body"
   collect_substitutions "$body"
 done
+if [ "${#subst_bodies[@]}" -gt 64 ]; then deny "more nested commands than this check can read (limit 64)"; fi
 
 # Whole-command regex checks. They use bash [[ =~ ]] only (no external grep), so a PATH without grep
 # cannot turn a deny into an allow.
@@ -425,7 +475,7 @@ re_reset_hard='git[[:space:]]+(-[^[:space:]]+[[:space:]]+([^-[:space:]][^[:space
 re_curl_sh='(curl|wget)[^|;]*\|[&]?[[:space:]]*((sudo|env)([[:space:]]+-[^[:space:]]+([[:space:]]+[^-[:space:]][^[:space:]]*)?)*[[:space:]]+)?(ba|z|da|k|fi)?sh([[:space:]]|$|[;&)])'
 # A download piped into an interpreter that reads its program from standard input (`curl ... | python3`,
 # `... | python3 -`). With a program of its own (`| python3 -m json.tool`) the download is data and stays allowed.
-re_curl_interp='(curl|wget)[^|;]*\|[&]?[[:space:]]*((sudo|env)([[:space:]]+-[^[:space:]]+([[:space:]]+[^-[:space:]][^[:space:]]*)?)*[[:space:]]+)?(python[0-9.]*|perl|ruby|node|php|pwsh|powershell)([[:space:]]+-)?[[:space:]]*($|[;&|)])'
+re_curl_interp='(curl|wget)[^|;]*\|[&]?[[:space:]]*((sudo|env)([[:space:]]+-[^[:space:]]+([[:space:]]+[^-[:space:]][^[:space:]]*)?)*[[:space:]]+)?(python[0-9.]*|perl|ruby|node|php|pwsh|powershell)([[:blank:]]+-)?[[:blank:]]*($|[;&|)'$'\n\r'']|[0-9]*>)'
 # The same download run through a substitution: `bash <(curl ...)`, `sh -c "$(curl ...)"`, `eval "$(wget ...)"`.
 re_sh_subst='(^|[[:space:];&|(])((ba|z|da|k)?sh|source|eval|\.)[[:space:]]+(-[a-zA-Z]+[[:space:]]+)*["'"'"']?(<\(|\$\()[[:space:]]*(curl|wget)[[:space:]]'
 re_disk='(^|[;&|])[[:space:]]*(sudo[[:space:]]+)?(shred[[:space:]]|mkfs[.a-z0-9]*|dd[[:space:]]+[^;&|]*of=/dev/(sd|hd|vd|xvd|nvme|mmcblk|loop|md|dm-|mapper|sr))'

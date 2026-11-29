@@ -69,7 +69,8 @@ if (!Number.isSafeInteger(DOCTOR_TIMEOUT_MS) || DOCTOR_TIMEOUT_MS < 1 || DOCTOR_
   process.exit(1);
 }
 const MAX_OUTPUT_BYTES = 64 * 1024 * 1024;
-const outputLimit = Number(process.env.PHASE_GATE_MAX_OUTPUT_BYTES ?? MAX_OUTPUT_BYTES);
+const OUTPUT_RAW = process.env.PHASE_GATE_MAX_OUTPUT_BYTES;
+const outputLimit = OUTPUT_RAW === undefined || OUTPUT_RAW === "" ? MAX_OUTPUT_BYTES : Number(OUTPUT_RAW);
 if (!Number.isSafeInteger(outputLimit) || outputLimit < 1 || outputLimit > MAX_OUTPUT_BYTES) {
   // Not die(): it throws, and nothing catches a throw at module load, so the message came with a stack trace.
   console.error("ERROR: PHASE_GATE_MAX_OUTPUT_BYTES must be a positive integer up to 67108864");
