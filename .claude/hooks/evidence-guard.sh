@@ -109,12 +109,18 @@ check_command() { # check_command <command text> (Bash and PowerShell)
   [[ ${cmd//\\//} =~ $re_signing_key ]] && block "commands must not name the attestation signing key"
   [[ $cmd =~ $re_cmd_dot_glob ]] && block "a dot-prefixed wildcard may expand to .phase-evidence; name the paths explicitly"
   # A command that names a trust-set path and also writes (redirect, sed -i, tee, cp, mv, rm, git apply, Set-Content ...).
-  # Reading, running and diffing those files stays allowed. Lexical only: variables, indirection, python -c and
-  # node -e writers evade it. Backslashes are read as slashes, and the path may carry any prefix (absolute, ../,
-  # $CLAUDE_PROJECT_DIR/ ...), so the match is not anchored to the start of a word.
+  # Reading, running and diffing those files stays allowed. An inline interpreter program (python -c, node -e,
+  # bash -c, pwsh -Command ...) that names such a path is refused too, because what it does with the path cannot be
+  # read lexically. Still lexical: a path built from variables or read from another file evades it. Backslashes are
+  # read as slashes, and the path may carry any prefix (absolute, ../, $CLAUDE_PROJECT_DIR/ ...), so the match is
+  # not anchored to the start of a word.
   local cmd_n=${cmd//\\//}
   local re_cmd_trust='(\.claude/(workflows|hooks)(/|[[:space:]"'"'"';&|)]|$)|\.claude/(settings[^[:space:]/]*\.json|required-test-command\.json|attestation-public-key\.pem)|\.codex/(hooks(/|[[:space:]"'"'"';&|)]|$)|hooks\.json|config\.toml)|\.github/(workflows(/|[[:space:]"'"'"';&|)]|$)|required-phases\.json|CODEOWNERS)|(^|[^A-Za-z0-9_.-])CODEOWNERS|docs/attestations(/|[[:space:]"'"'"';&|)]|$)|tests/run-all\.sh|scripts/(phase-definition|context-contract|tree-exclude-check|merge-guard|verify-attestation-inventory|test-summary-gate|secret-scan|source-adoption-check)\.js)'
-  local re_cmd_write='(sed|perl)([[:space:]]+-[^[:space:]]+)*[[:space:]]+-[a-zA-Z]*i|--in-place|(^|[[:space:];&|(])(tee|cp|mv|rm|install|truncate|ln|patch|chmod|chown|dd|sponge|touch|unlink|rsync|curl|wget)[[:space:]]|git[[:space:]]+(apply|checkout|restore|reset|stash|rm|mv|clean)|find[[:space:]].*-delete|(Set|Add|Out|New|Remove|Move|Copy|Rename)-(Content|Item|File)'
+  # Write verbs: in-place editors, file commands of sh, cmd and PowerShell (cmdlets, their aliases and the .NET file API).
+  local re_cmd_write='(sed|perl|ruby)([[:space:]]+-[^[:space:]]+)*[[:space:]]+-[a-zA-Z]*i|--in-place|g?awk[[:space:]][^|;&]*-i[[:space:]]*inplace|(^|[[:space:];&|(])(tee|cp|mv|rm|install|truncate|ln|patch|chmod|chown|dd|sponge|touch|unlink|rsync|curl|wget|ed|ex|vi|vim|nvim|nano|emacs|del|erase|ren|rename|move|copy|xcopy|robocopy|mklink|icacls|attrib|takeown|rd|rmdir|sc|ac|ni|ri|mi|cpi|rni|clc)[[:space:]]|git[[:space:]]+(apply|checkout|restore|reset|stash|rm|mv|clean|update-index)|find[[:space:]].*-delete|(Set|Add|Out|New|Remove|Move|Copy|Rename|Clear)-(Content|Item|File|ItemProperty|Acl)|Tee-Object|Export-(Csv|Clixml)|Start-Transcript|Expand-Archive|(Write|Append)All(Text|Lines|Bytes)|StreamWriter|[]]::(Delete|Move|Copy|Create|Replace|Open|OpenWrite)[(]'
+  # Program-on-the-command-line options only: `bash -c`, `python -c`, `node -e/-p`, `perl/ruby -e`, `php -r`, `pwsh -Command`.
+  # `bash -e script` and `node -r module script` run a file and are not matched.
+  local re_cmd_inline='(^|[[:space:];&|(])((python[0-9.]*|py|bash|sh|zsh|dash|ksh)(.exe)?([[:space:]]+-[^[:space:]]+)*[[:space:]]+-[a-zA-Z]*c|(node|deno|bun)(.exe)?([[:space:]]+-[^[:space:]]+)*[[:space:]]+-{1,2}(e|p|pe|eval|print)|(ruby|perl)(.exe)?([[:space:]]+-[^[:space:]]+)*[[:space:]]+-[a-zA-Z]*e|php(.exe)?([[:space:]]+-[^[:space:]]+)*[[:space:]]+-r|(pwsh|powershell)(.exe)?([[:space:]]+-[^[:space:]]+)*[[:space:]]+-(c|command|e|ec|encodedcommand))([[:space:]]|$)'
   # Redirects: drop the harmless ones (to /dev/null, and fd duplication such as 2>&1), then any ">" left is a write,
   # including 1>, &> and >>.
   local cmd_w=$cmd_n
@@ -122,7 +128,7 @@ check_command() { # check_command <command text> (Bash and PowerShell)
   while [[ $cmd_w =~ $re_devnull ]]; do cmd_w=${BASH_REMATCH[1]}${BASH_REMATCH[2]}; done
   while [[ $cmd_w =~ $re_fddup ]]; do cmd_w=${BASH_REMATCH[1]}${BASH_REMATCH[2]}; done
   local re_cmd_redirect='[>]'
-  if [[ $cmd_n =~ $re_cmd_trust ]] && { [[ $cmd_n =~ $re_cmd_write ]] || [[ $cmd_w =~ $re_cmd_redirect ]]; }; then
+  if [[ $cmd_n =~ $re_cmd_trust ]] && { [[ $cmd_n =~ $re_cmd_write ]] || [[ $cmd_w =~ $re_cmd_redirect ]] || [[ $cmd_n =~ $re_cmd_inline ]]; }; then
     block "a command that writes the gate's trust set (hooks, settings, command pin, run-all.sh, CI) is for the orchestrator only"
   fi
   # 8.3 short names of protected directories and files in command text (HEAD~1 and similar stay allowed).

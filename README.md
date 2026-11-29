@@ -351,16 +351,15 @@ Oh My Claudecode / Oh My Opencode 등은 개별 하네스 패턴 위에 Team, Au
 
 ## Testing: prerequisites and known limits (measured 2026-11-05)
 
-- Prerequisites: Node.js >= 20, bash, and **jq**. 	ests/run-all.sh now fails fast with a clear
+- Prerequisites: Node.js >= 20, bash, and **jq**. `tests/run-all.sh` now fails fast with a clear
   message when any of them is missing instead of failing late mid-run.
 - Heavy suites: the gate/verify family contains single tests of 75–137s (largest measured 136.8s),
-  so a full 
-ode --test tests/*.test.js run takes roughly 20 minutes. Budget CI accordingly or
+  so a full `node --test tests/*.test.js` run takes roughly 20 minutes. Budget CI accordingly or
   split those suites.
-- Batch-only flakes on Windows: spawning ash resolves to WSL bash, and under full parallel
+- Batch-only flakes on Windows: spawning `bash` resolves to WSL bash, and under full parallel
   load WSL startup contention can exceed short per-spawn timeouts (relaxed to 20s in
-  evaluation-accounting tests). If flakes appear in CI on Windows, pin HARNESS_BASH to a fast
-  native bash or run suites with reduced --test-concurrency.
+  evaluation-accounting tests). If flakes appear in CI on Windows, pin `HARNESS_BASH` to a fast
+  native bash or run suites with reduced `--test-concurrency`.
 
 - Distilled memory stores (dreaming/memory-distill): `node scripts/memory-guard.js <store>` fails on broken links, missing `_index.md` and secret-shaped tokens and warns on undated facts and email-like PII; covered by tests/memory-guard.test.js. It does not enforce expiry or verify provenance, confidence, promotion decisions, or factual truth.
 

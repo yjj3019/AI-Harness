@@ -23,8 +23,9 @@ deny() {
 
 # A small lexical guard, NOT a shell parser: group literal words/quotes/escapes and scope
 # rm/chmod predicates to one simple command. Never eval or execute the supplied text.
-# No expansion, aliases/functions, substitutions, heredocs, redirections or path resolution.
-# Those constructs can evade this guard (or cause false positives); host permissions are required.
+# No expansion, aliases/functions, heredocs or path resolution. Command substitutions and the script of
+# `sh -c` / `eval` are scanned as commands of their own (see collect_substitutions); variables, aliases and
+# xargs can still evade this guard (or cause false positives); host permissions are required.
 protected_rm_target() {
   local target=$1
   # Normalize drive-root separators for the lexical matcher, then check the protected roots.
@@ -37,8 +38,9 @@ protected_rm_target() {
   done
   case "$target" in
     /|/\*|'~'|'$HOME'|'${HOME}'|'$PWD'|'${PWD}'|.|..|\*) return 0 ;;
-    # The repository's own history and configuration (`rm -rf .git`, `rm -rf ./.git`).
-    .git) return 0 ;;
+    # The repository's own history and configuration (`rm -rf .git`, `rm -rf ./.git`) and everything inside
+    # it (`rm -rf .git/*`, `rm -rf .git/objects`). A nested repository (src/.git) is not this one.
+    .git|.git/*) return 0 ;;
     '~/'*|'$HOME/'*|'${HOME}/'*|'$PWD/'*|'${PWD}/'*|'$USERPROFILE'|'${USERPROFILE}'|'$USERPROFILE/'*|'${USERPROFILE}/'*) return 0 ;;
     # Windows user profiles as written on native Windows and through MSYS drive mounts.
     [A-Za-z]:|[A-Za-z]:/*|[A-Za-z]:/Windows|[A-Za-z]:/Windows/*|[A-Za-z]:/Program\ Files|[A-Za-z]:/Program\ Files/*|[A-Za-z]:/ProgramData|[A-Za-z]:/ProgramData/*) return 0 ;;
@@ -49,20 +51,35 @@ protected_rm_target() {
   esac
   [[ "$target" =~ ^/[A-Za-z0-9._-]+$ ]]
 }
+# Git accepts any unambiguous prefix of a long option (`git reset --har`, `git clean --forc`, `git push --mirr`),
+# so an exact comparison with the full spelling is not enough. opt_is <word> <full option> <minimum length>.
+opt_is() {
+  [[ ${#1} -ge $3 && "$2" == "$1"* ]]
+}
 # Reading a secret file through the shell. The host `Read` deny rule only covers the Read tool, so
 # `cat .env` was an open path to the same bytes. Lexical guard: a reader/copy command whose argument is a
-# `.env` or `.env.<name>` path (templates such as .env.example are fine). Variables, aliases, globs and
-# wrappers can evade it; it narrows the easy path, host permissions remain the real boundary.
+# `.env` or `.env.<name>` path (templates such as .env.example are fine). Variables, aliases and
+# interpreters can evade it; it narrows the easy path, host permissions remain the real boundary.
 # Index (cmd_i) of the command word after literal wrappers and their options: `sudo -n rm`, `env A=1 rm`,
-# `A=1 rm`, `time rm`, `nohup rm`, `nice -n 5 rm`, `timeout 5 rm`. Without this a wrapper in front of rm, git or
-# cat hid the command from every check below. Lexical only: the value of an option is skipped for the common
-# options listed here; other wrappers (xargs, a shell -c string, aliases) still evade it.
+# `A=1 rm`, `time rm`, `nohup rm`, `nice -n 5 rm`, `timeout 5 rm`, after shell reserved words that can stand
+# in front of a command (`then rm`, `do rm`, `{ rm`, `! rm`) and after a leading redirection (`2>/dev/null rm`).
+# Without this a wrapper in front of rm, git or cat hid the command from every check below. Lexical only: the
+# value of an option is skipped for the common options listed here; other wrappers (xargs, aliases) still evade it.
 cmd_i=0
+re_redir_only='^[0-9]*(>>?|<)$'
+re_redir_word='^[0-9]*[<>]'
+re_digits='^[0-9]+$'
 command_index() {
   local i=0 w re_assign='^[A-Za-z_][A-Za-z0-9_]*='
   while :; do
     w=${words[$i]:-}
     if [[ "$w" =~ $re_assign ]]; then i=$((i + 1)); continue; fi   # NAME=value prefix
+    case "$w" in
+      '{'|'!'|then|do|else|elif|if|while|until) i=$((i + 1)); continue ;;   # reserved words before a command
+    esac
+    if [[ "$w" =~ $re_redir_only ]]; then i=$((i + 2)); continue; fi   # `> file cmd`
+    # `2>/dev/null cmd`, and the digit left behind when `2>&1 cmd` is split at the ampersand
+    if [[ "$w" =~ $re_redir_word || "$w" =~ $re_digits ]]; then i=$((i + 1)); continue; fi
     w=${w##*/}
     case "$w" in
       sudo|doas)
@@ -102,7 +119,12 @@ command_index() {
       command|builtin|exec|nohup|setsid)
         i=$((i + 1))
         while [[ "${words[$i]:-}" == -* ]]; do
-          case "${words[$i]}" in -a) i=$((i + 2)) ;; *) i=$((i + 1)) ;; esac
+          case "${words[$i]}" in
+            # `command -v name` looks a name up; nothing is run, so there is no command word to check.
+            -v|-V) if [[ "$w" == command ]]; then i=${#words[@]}; break; fi; i=$((i + 1)) ;;
+            -a) i=$((i + 2)) ;;
+            *) i=$((i + 1)) ;;
+          esac
         done ;;
       *) break ;;
     esac
@@ -117,11 +139,14 @@ env_read_guard() {
   shopt -s nocasematch
   case "$name" in
     cat|bat|less|more|head|tail|grep|egrep|fgrep|rg|sed|awk|gawk|cut|sort|uniq|tr|od|xxd|hexdump|strings|base64|nl|tac|rev|diff|cmp|source|.|cp|mv|ln|copy|type|gc|get-content|select-string|sls|more.com) ;;
+    # Commands that copy the bytes somewhere else: archives, raw copies and uploads (`curl -F f=@.env`).
+    tar|zip|7z|gzip|bzip2|xz|zstd|dd|scp|sftp|rsync|curl|wget|nc|ncat|paste|tee|split|install|openssl|gpg) ;;
     *) shopt -u nocasematch; return 0 ;;
   esac
   for ((i=i + 1; i<${#words[@]}; i++)); do
     word=${words[$i]}
-    word=${word//\\//}; word=${word#<}; word=${word#--file=}
+    # The path may follow `<`, `name=` (--file=, if=, -F f=@...) or `@` (curl uploads, scp user@host:path).
+    word=${word//\\//}; word=${word#<}; word=${word##*=}; word=${word##*@}
     tail=${word##*/}
     case "$tail" in
       .env|.env.*)
@@ -129,18 +154,91 @@ env_read_guard() {
           *.example|*.sample|*.template|*.dist|*.tpl) ;;
           *) shopt -u nocasematch; deny "reading an environment secrets file through the shell" ;;
         esac ;;
+      .*[*?[]*)
+        # A wildcard that the shell can expand to the secrets file (`cat .env*`, `cat .en?`, `cat .e*`).
+        # The word is used as a pattern here, never executed. A pattern must start with a literal dot to
+        # match a dot file, so `cat *` is not affected.
+        if [[ .env == $tail || .env.local == $tail || .env.production == $tail ]]; then
+          shopt -u nocasematch; deny "a wildcard that expands to an environment secrets file"
+        fi ;;
     esac
   done
   shopt -u nocasematch
   return 0
 }
+# `find <root> ... -delete` (or `-exec rm`) is a recursive delete. It is refused on a broad root, and on the
+# working directory when no name, path, time or size test narrows it (`find . -name '*.o' -delete` stays allowed).
+check_find() { # check_find <index of the find word>
+  local j=$(($1 + 1)) w base roots=0 broad_root=0 cwd_root=0 has_delete=0 has_filter=0 expr=0
+  while [ "$j" -lt "${#words[@]}" ]; do
+    w=${words[$j]}
+    if [ "$expr" -eq 0 ]; then
+      case "$w" in
+        -H|-L|-P|-O*) j=$((j + 1)); continue ;;
+        -D) j=$((j + 2)); continue ;;
+        -*|'('|'!') expr=1 ;;
+        *)
+          roots=$((roots + 1))
+          if protected_rm_target "$w"; then
+            base=${w//\\//}
+            while [[ "$base" != / && "$base" == */ ]]; do base=${base%/}; done
+            while [[ "$base" == ./* ]]; do base=${base#./}; done
+            case "$base" in .|\*|'$PWD'|'${PWD}') cwd_root=1 ;; *) broad_root=1 ;; esac
+          fi
+          j=$((j + 1)); continue ;;
+      esac
+    fi
+    case "$w" in
+      -delete) has_delete=1 ;;
+      -exec|-execdir|-ok|-okdir)
+        base=${words[$((j + 1))]:-}; base=${base##*/}
+        case "$base" in rm|rmdir|shred|unlink) has_delete=1 ;; esac ;;
+      -name|-iname|-path|-ipath|-wholename|-iwholename|-regex|-iregex|-newer|-mtime|-mmin|-ctime|-cmin|-atime|-amin|-size|-user|-group|-perm|-empty|-lname|-samefile|-inum) has_filter=1 ;;
+    esac
+    j=$((j + 1))
+  done
+  [ "$roots" -gt 0 ] || cwd_root=1
+  [ "$has_delete" -eq 1 ] || return 0
+  if [ "$broad_root" -eq 1 ]; then deny "find with a delete action on a broad target"; fi
+  if [ "$cwd_root" -eq 1 ] && [ "$has_filter" -eq 0 ]; then deny "find with an unfiltered delete action on the working directory"; fi
+  return 0
+}
+# Text that the shell would run as a command of its own: the bodies of $( ... ) and ` ... `, and the script
+# given to `sh -c` or `eval`. Each entry is scanned like the command itself.
+subst_bodies=()
+re_dash_c='^-[a-zA-Z]*c$'
+re_dd_dev='^of=/dev/(sd|hd|vd|xvd|nvme|mmcblk|loop|md|dm-|mapper|sr)'
 check_simple_command() {
-  local i=0 name recursive=0 broad=0 end_options=0 mode='' word git_subcommand='' skip_value=0 push_option=0
+  local i=0 j name recursive=0 broad=0 end_options=0 mode='' word git_subcommand='' skip_value=0 push_option=0
   [ "${#words[@]}" -gt 0 ] || return 0
   env_read_guard
   # Literal wrappers and their common options are skipped (see command_index).
   command_index; i=$cmd_i
   name=${words[$i]:-}; name=${name##*/}
+  case "$name" in
+    sh|bash|zsh|dash|ksh|fish)
+      # `bash -c "rm -rf ~"`: the script is one quoted word here, so it is queued and scanned as a command.
+      for ((j=i + 1; j<${#words[@]}; j++)); do
+        word=${words[$j]}
+        if [[ "$word" == -o || "$word" == -O || "$word" == +o || "$word" == +O ]]; then j=$((j + 1)); continue; fi
+        if [[ "$word" =~ $re_dash_c ]]; then
+          if [ -n "${words[$((j + 1))]:-}" ]; then subst_bodies+=("${words[$((j + 1))]}"); fi
+          break
+        fi
+        [[ "$word" == -* ]] || break
+      done
+      return 0 ;;
+    eval)
+      if [ "$((i + 1))" -lt "${#words[@]}" ]; then subst_bodies+=("${words[*]:$((i + 1))}"); fi
+      return 0 ;;
+    shred|mkfs|mkfs.*) deny "raw disk write or filesystem creation" ;;
+    dd)
+      for ((j=i + 1; j<${#words[@]}; j++)); do
+        if [[ "${words[$j]}" =~ $re_dd_dev ]]; then deny "raw disk write or filesystem creation"; fi
+      done
+      return 0 ;;
+    find) check_find "$i"; return 0 ;;
+  esac
   if [[ "$name" == git ]]; then
     # Recognize git global options that precede subcommand, including `git -C dir push`.
     # This remains lexical matching; it does not interpret aliases, env wrappers, or shell expansion.
@@ -156,8 +254,9 @@ check_simple_command() {
     done
     if [[ "$git_subcommand" == reset ]]; then
       # Same option-aware parse as push: `git -C dir reset --hard` must not bypass the check.
+      # `--har` and `--ha` are accepted by git as `--hard`.
       for ((i=i + 1; i<${#words[@]}; i++)); do
-        [[ "${words[$i]}" == --hard ]] && deny "git reset --hard"
+        if opt_is "${words[$i]}" --hard 3; then deny "git reset --hard"; fi
       done
     fi
     if [[ "$git_subcommand" == clean ]]; then
@@ -167,9 +266,9 @@ check_simple_command() {
         word=${words[$i]}
         case "$word" in
           --) break ;;   # pathspecs follow; `-notes` after it is a path, not a dry-run flag
-          --force) clean_force=1 ;;
-          --dry-run) clean_dry=1 ;;
-          --*) ;;
+          --*)
+            # Abbreviated long options count too: `--forc` is --force and `--dry` is --dry-run.
+            if opt_is "$word" --force 3; then clean_force=1; elif opt_is "$word" --dry-run 3; then clean_dry=1; fi ;;
           -*) [[ "$word" == *f* ]] && clean_force=1; [[ "$word" == *n* ]] && clean_dry=1 ;;
         esac
       done
@@ -182,9 +281,11 @@ check_simple_command() {
         case "$word" in
           --) push_option=0; continue ;;
           --force|-f) deny "git force push" ;;
-          --mirror) deny "git push --mirror (overwrites and deletes remote refs)" ;;
           --force-with-lease*) continue ;;
-          --*) continue ;;
+          --*)
+            # `--mirr` is accepted by git as `--mirror`. (An abbreviated `--forc` is ambiguous and git rejects it.)
+            if opt_is "$word" --mirror 3; then deny "git push --mirror (overwrites and deletes remote refs)"; fi
+            continue ;;
           -*) [[ "$word" == *f* || "$word" == *F* ]] && deny "git force push" ;;
           *)
             if [[ "$push_option" == 1 && "$word" == +* ]]; then
@@ -216,54 +317,115 @@ check_simple_command() {
   if [[ "$name" == rm && "$recursive" -eq 1 && "$broad" -eq 1 ]]; then deny "recursive rm on a broad target"; fi
   if [[ "$name" == chmod && "$recursive" -eq 1 && "$mode" =~ ^0?777$ ]]; then deny "recursive chmod 777"; fi
 }
+# Split one command text into simple commands and check each. `words` is shared with the checks above.
 words=()
-word='' quote='' escaped=0 active=0
-for ((pos=0; pos<${#cmd}; pos++)); do
-  char=${cmd:pos:1}
-  if [ "$escaped" -eq 1 ]; then word+=$char; escaped=0; active=1; continue; fi
-  if [[ "$quote" == '"' && "$char" == '\' ]]; then
-    next=${cmd:pos+1:1}
-    if [[ "$next" == $'\n' ]]; then pos=$((pos + 1)); continue; fi
-    if [[ "$next" == '$' || "$next" == '`' || "$next" == '"' || "$next" == '\' ]]; then
+scan_command() { # scan_command <text>
+  local text=$1 word='' quote='' escaped=0 active=0 pos char next
+  words=()
+  for ((pos=0; pos<${#text}; pos++)); do
+    char=${text:pos:1}
+    if [ "$escaped" -eq 1 ]; then word+=$char; escaped=0; active=1; continue; fi
+    if [[ "$quote" == '"' && "$char" == '\' ]]; then
+      next=${text:pos+1:1}
+      if [[ "$next" == $'\n' ]]; then pos=$((pos + 1)); continue; fi
+      if [[ "$next" == '$' || "$next" == '`' || "$next" == '"' || "$next" == '\' ]]; then
+        escaped=1; active=1; continue
+      fi
+      word+='\'; active=1; continue
+    fi
+    if [[ "$quote" == "'" ]]; then
+      if [[ "$char" == "'" ]]; then quote=''; else word+=$char; fi
+      continue
+    fi
+    if [[ "$char" == '\' ]]; then
+      # Bash removes an unquoted/double-quoted backslash-newline pair before word splitting.
+      # Do not activate an empty word; single-quoted text was handled above and stays literal.
+      if [[ "${text:pos+1:1}" == $'\n' ]]; then pos=$((pos + 1)); continue; fi
+      if [[ "$quote" == '' && ( "$word" =~ ^[A-Za-z]:$ || "$word" =~ ^[A-Za-z]:/ ) ]]; then
+        word+='/'; active=1; continue
+      fi
       escaped=1; active=1; continue
     fi
-    word+='\'; active=1; continue
-  fi
-  if [[ "$quote" == "'" ]]; then
-    if [[ "$char" == "'" ]]; then quote=''; else word+=$char; fi
-    continue
-  fi
-  if [[ "$char" == '\' ]]; then
-    # Bash removes an unquoted/double-quoted backslash-newline pair before word splitting.
-    # Do not activate an empty word; single-quoted text was handled above and stays literal.
-    if [[ "${cmd:pos+1:1}" == $'\n' ]]; then pos=$((pos + 1)); continue; fi
-    if [[ "$quote" == '' && ( "$word" =~ ^[A-Za-z]:$ || "$word" =~ ^[A-Za-z]:/ ) ]]; then
-      word+='/'; active=1; continue
+    if [[ "$quote" == '"' ]]; then
+      if [[ "$char" == '"' ]]; then quote=''; else word+=$char; fi
+      continue
     fi
-    escaped=1; active=1; continue
-  fi
-  if [[ "$quote" == '"' ]]; then
-    if [[ "$char" == '"' ]]; then quote=''; else word+=$char; fi
-    continue
-  fi
-  case "$char" in
-    "'"|'"') quote=$char; active=1 ;;
-    ' '|$'\t'|$'\r')
-      if [ "$active" -eq 1 ]; then words+=("$word"); word=''; active=0; fi ;;
-    ';'|'&'|'|'|'('|')'|$'\n')
-      if [ "$active" -eq 1 ]; then words+=("$word"); word=''; active=0; fi
-      check_simple_command; words=() ;;
-    *) word+=$char; active=1 ;;
-  esac
+    case "$char" in
+      "'"|'"') quote=$char; active=1 ;;
+      ' '|$'\t'|$'\r')
+        if [ "$active" -eq 1 ]; then words+=("$word"); word=''; active=0; fi ;;
+      ';'|'&'|'|'|'('|')'|'`'|$'\n')
+        if [ "$active" -eq 1 ]; then words+=("$word"); word=''; active=0; fi
+        check_simple_command; words=() ;;
+      *) word+=$char; active=1 ;;
+    esac
+  done
+  if [ "$active" -eq 1 ]; then words+=("$word"); fi
+  check_simple_command
+  words=()
+}
+# Collect the bodies of command substitutions. Inside double quotes the lexer above keeps `$(...)` as part of
+# one word, so `echo "$(rm -rf ~)"` reached no check. Single-quoted text and escaped characters are literal and
+# are skipped; `$((` arithmetic is not a command. Quoting inside a body is not interpreted while its end is
+# searched, so an unbalanced parenthesis in a quoted string can cut a body short.
+collect_substitutions() { # collect_substitutions <text>
+  local s=$1 n=${#1} p=0 q c start depth sq=0 dq=0
+  while [ "$p" -lt "$n" ]; do
+    c=${s:p:1}
+    if [ "$sq" -eq 1 ]; then
+      if [[ "$c" == "'" ]]; then sq=0; fi
+      p=$((p + 1)); continue
+    fi
+    case "$c" in
+      '\') p=$((p + 2)); continue ;;
+      "'") if [ "$dq" -eq 0 ]; then sq=1; fi ;;
+      '"') dq=$((1 - dq)) ;;
+      '`')
+        start=$((p + 1)); q=$start
+        while [ "$q" -lt "$n" ] && [[ "${s:q:1}" != '`' ]]; do
+          if [[ "${s:q:1}" == '\' ]]; then q=$((q + 1)); fi
+          q=$((q + 1))
+        done
+        subst_bodies+=("${s:start:q-start}")
+        p=$((q + 1)); continue ;;
+      '$')
+        if [[ "${s:p+1:1}" == '(' && "${s:p+2:1}" != '(' ]]; then
+          start=$((p + 2)); q=$start; depth=1
+          while [ "$q" -lt "$n" ]; do
+            case "${s:q:1}" in
+              '\') q=$((q + 1)) ;;
+              '(') depth=$((depth + 1)) ;;
+              ')') depth=$((depth - 1)); if [ "$depth" -eq 0 ]; then break; fi ;;
+            esac
+            q=$((q + 1))
+          done
+          subst_bodies+=("${s:start:q-start}")
+          p=$((q + 1)); continue
+        fi ;;
+    esac
+    p=$((p + 1))
+  done
+}
+scan_command "$cmd"
+collect_substitutions "$cmd"
+# Bodies can nest (and `sh -c` scripts can hold substitutions); the queue is bounded.
+sb=0
+while [ "$sb" -lt "${#subst_bodies[@]}" ] && [ "$sb" -lt 64 ]; do
+  body=${subst_bodies[$sb]}
+  sb=$((sb + 1))
+  [ -n "$body" ] || continue
+  scan_command "$body"
+  collect_substitutions "$body"
 done
-if [ "$active" -eq 1 ]; then words+=("$word"); fi
-check_simple_command
 
 # Whole-command regex checks. They use bash [[ =~ ]] only (no external grep), so a PATH without grep
 # cannot turn a deny into an allow.
 re_push_force='git[[:space:]]+push([[:space:]]+[^;&|]*)?[[:space:]](--force|-[a-zA-Z]*f[a-zA-Z]*)([[:space:]]|$)'
-re_reset_hard='git[[:space:]]+(-[^[:space:]]+[[:space:]]+([^-[:space:]][^[:space:]]*[[:space:]]+)?)*reset[[:space:]]+(.*[[:space:]])?--hard'
-re_curl_sh='(curl|wget)[^|;]*\|[[:space:]]*((sudo|env)([[:space:]]+-[^[:space:]]+([[:space:]]+[^-[:space:]][^[:space:]]*)?)*[[:space:]]+)?(ba|z|da|k)?sh([[:space:]]|$|[;&)])'
+re_reset_hard='git[[:space:]]+(-[^[:space:]]+[[:space:]]+([^-[:space:]][^[:space:]]*[[:space:]]+)?)*reset[[:space:]]+(.*[[:space:]])?--h(a(r(d)?)?)?([[:space:];&|)"'"'"']|$)'
+re_curl_sh='(curl|wget)[^|;]*\|[&]?[[:space:]]*((sudo|env)([[:space:]]+-[^[:space:]]+([[:space:]]+[^-[:space:]][^[:space:]]*)?)*[[:space:]]+)?(ba|z|da|k|fi)?sh([[:space:]]|$|[;&)])'
+# A download piped into an interpreter that reads its program from standard input (`curl ... | python3`,
+# `... | python3 -`). With a program of its own (`| python3 -m json.tool`) the download is data and stays allowed.
+re_curl_interp='(curl|wget)[^|;]*\|[&]?[[:space:]]*((sudo|env)([[:space:]]+-[^[:space:]]+([[:space:]]+[^-[:space:]][^[:space:]]*)?)*[[:space:]]+)?(python[0-9.]*|perl|ruby|node|php|pwsh|powershell)([[:space:]]+-)?[[:space:]]*($|[;&|)])'
 # The same download run through a substitution: `bash <(curl ...)`, `sh -c "$(curl ...)"`, `eval "$(wget ...)"`.
 re_sh_subst='(^|[[:space:];&|(])((ba|z|da|k)?sh|source|eval|\.)[[:space:]]+(-[a-zA-Z]+[[:space:]]+)*["'"'"']?(<\(|\$\()[[:space:]]*(curl|wget)[[:space:]]'
 re_disk='(^|[;&|])[[:space:]]*(sudo[[:space:]]+)?(shred[[:space:]]|mkfs[.a-z0-9]*|dd[[:space:]]+[^;&|]*of=/dev/(sd|hd|vd|xvd|nvme|mmcblk|loop|md|dm-|mapper|sr))'
@@ -273,21 +435,62 @@ if [[ $cmd =~ $re_push_force ]]; then deny "git force push"; fi
 if [[ $cmd =~ $re_reset_hard ]]; then deny "git reset --hard"; fi
 # piping a download straight into a shell
 if [[ $cmd =~ $re_curl_sh ]]; then deny "download piped into a shell"; fi
+if [[ $cmd =~ $re_curl_interp ]]; then deny "download piped into an interpreter"; fi
 if [[ $cmd =~ $re_sh_subst ]]; then deny "download run by a shell through a substitution"; fi
 if [[ $cmd =~ $re_disk ]]; then deny "raw disk write or filesystem creation"; fi
 
-# PowerShell/cmd-style recursive deletes (Remove-Item, ri, del, erase, rd, rmdir) on a broad target.
-# Segment-scoped lexical guard like the rm rules above; it does not parse PowerShell, so quoting
-# tricks, variables and aliases can evade it. Host permissions remain the real boundary.
+# PowerShell/cmd-style commands. Segment-scoped lexical guard like the rm rules above; it does not parse
+# PowerShell, so quoting tricks, variables and aliases can evade it. Host permissions remain the real boundary.
 ps_open='${'; ps_new='$'   # variables, not inline quotes: quote handling inside ${//} differs on bash 3.2/4.x
 ps_src=${cmd//"$ps_open"/"$ps_new"}
-shopt -s nocasematch   # bash 3.2 has no ${var,,}; nocasematch makes the case patterns below case-insensitive
+shopt -s nocasematch   # bash 3.2 has no ${var,,}; nocasematch makes the patterns below case-insensitive
+# The PowerShell form of "download piped into a shell": `irm <url> | iex`, `iex (iwr <url>)`,
+# `Invoke-Expression (New-Object Net.WebClient).DownloadString(...)`. Saving a download (`iwr <url> -OutFile f`) is allowed.
+re_ps_iex_pipe='(^|[^a-z0-9_-])(iwr|irm|invoke-webrequest|invoke-restmethod|downloadstring|downloaddata|net\.webclient|curl|wget)[^;]*[|][[:space:]]*(iex|invoke-expression)([[:space:];)}]|$)'
+re_ps_iex_arg='(^|[[:space:];|&({])(iex|invoke-expression)[[:space:]]*[^;|]*[^a-z0-9_-](iwr|irm|invoke-webrequest|invoke-restmethod|downloadstring|downloaddata|net\.webclient)'
+if [[ $cmd =~ $re_ps_iex_pipe ]] || [[ $cmd =~ $re_ps_iex_arg ]]; then
+  shopt -u nocasematch; deny "download run by Invoke-Expression"
+fi
+re_drive='^[a-z]:[\\/]?$'
 while IFS= read -r seg || [ -n "$seg" ]; do
   read -ra pw <<<"$seg"
   [ "${#pw[@]}" -gt 0 ] || continue
-  case "${pw[0]}" in remove-item|ri|del|erase|rd|rmdir) ;; *) continue ;; esac
+  # Command word after the wrappers that run another command line: `cmd /c rd ...`, `powershell -Command Remove-Item ...`.
+  k=0
+  while [ "$k" -lt "${#pw[@]}" ]; do
+    w=${pw[$k]//\"/}; w=${w//\'/}
+    case "$w" in
+      cmd|cmd.exe)
+        k=$((k + 1))
+        while [[ "${pw[$k]:-}" == /[a-z] || "${pw[$k]:-}" == /[a-z]:* ]]; do k=$((k + 1)); done ;;
+      powershell|powershell.exe|pwsh|pwsh.exe)
+        k=$((k + 1))
+        while [[ "${pw[$k]:-}" == -* ]]; do
+          case "${pw[$k]}" in
+            -command|-c|-commandwithargs|-cwa) k=$((k + 1)); break ;;
+            -executionpolicy|-ex|-ep|-windowstyle|-w|-inputformat|-outputformat|-configurationname|-settingsfile|-workingdirectory|-wd|-version|-psconsolefile) k=$((k + 2)) ;;
+            *) k=$((k + 1)) ;;
+          esac
+        done ;;
+      start|call|sudo) k=$((k + 1)) ;;
+      *) break ;;
+    esac
+  done
+  w=${pw[$k]:-}; w=${w//\"/}; w=${w//\'/}
+  case "$w" in
+    # The PowerShell/cmd form of "filesystem creation": these erase a volume or a disk.
+    format-volume|clear-disk|initialize-disk|remove-partition|reset-physicaldisk|diskpart|diskpart.exe)
+      shopt -u nocasematch; deny "raw disk write or filesystem creation" ;;
+    format|format.com)
+      w=${pw[$((k + 1))]:-}; w=${w//\"/}; w=${w//\'/}
+      if [[ "$w" =~ $re_drive ]]; then shopt -u nocasematch; deny "raw disk write or filesystem creation"; fi
+      continue ;;
+    # Recursive deletes (Remove-Item, ri, del, erase, rd, rmdir) on a broad target.
+    remove-item|ri|del|erase|rd|rmdir) ;;
+    *) continue ;;
+  esac
   ps_recursive=0 ps_broad=0
-  for w in "${pw[@]:1}"; do
+  for w in "${pw[@]:$((k + 1))}"; do
     w=${w//\"/}; w=${w//\'/}
     case "$w" in
       -r|-re|-rec|-recu|-recur|-recurs|-recurse|-recurse:*|/s) ps_recursive=1; continue ;;
@@ -296,7 +499,7 @@ while IFS= read -r seg || [ -n "$seg" ]; do
     esac
     if protected_rm_target "$w"; then ps_broad=1; fi
   done
-  if [ "$ps_recursive" -eq 1 ] && [ "$ps_broad" -eq 1 ]; then deny "recursive delete on a broad target"; fi
+  if [ "$ps_recursive" -eq 1 ] && [ "$ps_broad" -eq 1 ]; then shopt -u nocasematch; deny "recursive delete on a broad target"; fi
 done < <(printf '%s' "$ps_src" | tr ';&|(){}' '\n')
 shopt -u nocasematch
 
