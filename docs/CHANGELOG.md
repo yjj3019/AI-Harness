@@ -4,7 +4,7 @@
 
 3.0.0 뒤에 병합된 변경(PR #71~#82)은 아직 버전 번호와 태그가 없어 PR 번호와 병합 커밋 날짜로 적는다. 태그는 `v1.9.0`까지 있다. 항목 본문은 작성 당시 기록 그대로다.
 
-## 작업 트리 — 2차 전체 소스 점검 (브랜치 `fix/audit-hardening-20261129`, 미병합)
+## 2차 전체 소스 점검 (PR #83, 브랜치 `fix/audit-hardening-20261129`)
 
 훅에 실제 입력을 넣어 재현된 것만 고쳤다. 훅은 여전히 문자열 검사이고 보안 경계가 아니다.
 
@@ -18,11 +18,13 @@
   - 디스크 명령을 래퍼 뒤에서도 찾는다(`sudo -n dd ... of=/dev/sda`, `env mkfs.ext4`). PowerShell·cmd의 `Format-Volume`, `Clear-Disk`, `format D:`를 더했다.
   - PowerShell·cmd 재귀 삭제를 래퍼 뒤에서도 찾는다: `cmd /c rd /s /q C:\Users`, `powershell -Command Remove-Item -Recurse ...`.
   - `find`의 삭제 동작: 넓은 대상이면 막고, 작업 폴더는 이름·경로·시간·크기 조건이 없을 때만 막는다(`find . -delete`는 차단, `find . -name '*.tmp' -delete`는 허용).
-  - 리뷰(run 23, 1차 REJECTED)에서 나온 것을 고쳤다. `$(cat <<'EOF' ... EOF)`로 넘기는 커밋 메시지·PR 본문은 `cat`이 읽는 글이므로 종결 줄까지 명령으로 읽지 않는다(종결 줄 뒤, 따옴표 없는 heredoc 안의 `$(...)`, `bash <<EOF`는 그대로 검사한다). 인터프리터 뒤에 줄바꿈이나 리다이렉트가 와도 막는다(`curl ... | python3 2>&1`). `--exclude=.env`와 `grep`·`sed`·`awk`의 패턴 인수(`grep 'KEY=.*' file`)는 읽는 파일이 아니므로 `.env` 가드에서 뺐다. 치환이 검사 한도(64개)를 넘으면 건너뛰지 않고 거부한다. `bash --rcfile x -c "..."`의 스크립트도 검사한다.
+  - 리뷰(run 23, 1차 REJECTED)에서 나온 것을 고쳤다. `$(cat <<'EOF' ... EOF)`로 넘기는 커밋 메시지·PR 본문은 `cat`이 읽는 글이므로 종결 줄까지 단어 단위 명령 검사를 하지 않는다(종결 줄 뒤, 따옴표 없는 heredoc 안의 `$(...)`와 백틱, `bash <<EOF`는 그대로 검사한다). 명령 전체를 보는 정규식 검사(`git reset --hard`, 강제 푸시, 내려받아 실행)는 이 글도 읽으므로, 그런 문구가 든 메시지는 여전히 거부된다. 인터프리터 뒤에 줄바꿈이나 리다이렉트가 와도 막는다(`curl ... | python3 2>&1`). `--exclude=.env`와 `grep`·`sed`·`awk`의 패턴 인수(`grep 'KEY=.*' file`)는 읽는 파일이 아니므로 `.env` 가드에서 뺐다. 치환이 검사 한도(64개)를 넘으면 건너뛰지 않고 거부한다. `bash --rcfile x -c "..."`의 스크립트도 검사한다.
+  - 리뷰(run 23, 3차 REJECTED)에서 나온 것을 고쳤다. 따옴표 없는 `$(cat <<EOF ...)` 본문에 아포스트로피(`Don't`)가 있으면 그 뒤의 `$(...)`와 백틱을 놓쳤다. heredoc 본문에서는 따옴표를 보통 글자로 읽는다. 종결 줄 뒤는 전과 같이 따옴표를 따진다.
+  - 남은 한계(고치지 않음, 입력을 넣어 확인): 이 형태가 아닌 heredoc(`cat <<EOF > f`, `tee f <<EOF`, `bash <<EOF`)의 본문과 주석(`# don't`)에 아포스트로피가 있으면, 훅은 따옴표가 열린 것으로 읽어 그 뒤의 치환과 명령을 놓친다. 옵션 값이 패턴 자리를 차지하는 `grep -C 3 'api/.*' src`는 여전히 `.env` 가드에 걸린다(오탐). `bash <<< "$(cat <<'EOF' ... EOF)"`처럼 글을 셸에 넘기는 형태는 잡지 못한다.
 - 훅 `evidence-guard.sh`(Claude·Codex 동일): 서브에이전트가 신뢰 집합 경로에 쓰는 명령의 목록을 넓혔다.
   - PowerShell·cmd: `Clear-Content`, `Tee-Object`, `Set-ItemProperty`, 별칭(`sc`, `ni`, `del`, `ren`, `copy`, `move` 등), .NET 파일 API(`WriteAllText`, `[IO.File]::Delete(`). 이전에는 서브에이전트가 `Clear-Content .claude/hooks/evidence-guard.sh`로 가드를 비우거나, 트리 해시 밖에 있는 `.claude/settings.local.json`을 `ni`로 만들 수 있었다.
   - 편집기와 제자리 수정: `awk -i inplace`, `ruby -i`, `ed`, `ex`, `vim -c`, `git update-index`.
-  - 신뢰 집합 경로를 이름으로 지목하는 인라인 인터프리터 프로그램(`python -c`, `node -e`, `bash -c`, `pwsh -Command`)을 거부한다. 경로를 변수로 조립하면 여전히 잡지 못한다.
+  - 신뢰 집합 경로를 이름으로 지목하는 인라인 인터프리터 프로그램(`python -c`, `node -e`, `bash -c`, `pwsh -Command`)을 거부한다. 경로를 변수로 조립하면 여전히 잡지 못한다. 값을 받는 옵션이 앞에 오면(`powershell -ExecutionPolicy Bypass -Command`, `bash -o pipefail -c`) 인라인 표시를 놓친다.
 - `scripts/skill-audit.js`: 탐지 항목의 심각도가 버려져 CRITICAL·HIGH 패턴이 모두 `[MEDIUM]`으로 출력되고 집계도 "0 critical, 0 high"로 나왔다. 심각도를 그대로 전달한다. PowerShell 설치 파이프 패턴에 긴 cmdlet 이름을 더했다.
 - `scripts/memory-guard.js`: 따로 복사해 둔 토큰 목록이 저장소 스캔보다 뒤처져 `ASIA…`, `gho_`, `sk-ant-`, `hf_`, 결제 키를 놓쳤다. `secret-scan.js`의 목록을 가져다 쓴다(세 도구가 한 목록). Windows에서 하위 폴더의 파일이 저장소 루트 기준 링크(`[[b/y]]`)를 쓰면 깨진 링크로 잘못 판정하던 것을 고쳤다(경로 구분자).
 - `phase-gate.js`: `PHASE_GATE_MAX_OUTPUT_BYTES`가 잘못된 값이면 스택 추적 대신 한 줄 오류로 끝난다(종료 코드는 전과 같이 1). 빈 문자열도 전과 같이 잘못된 값이다. 게이트 판정은 바꾸지 않았다.

@@ -384,8 +384,12 @@ scan_command() { # scan_command <text>
 # one word, so `echo "$(rm -rf ~)"` reached no check. Single-quoted text and escaped characters are literal and
 # are skipped; `$((` arithmetic is not a command. Quoting inside a body is not interpreted while its end is
 # searched, so an unbalanced parenthesis in a quoted string can cut a body short.
-collect_substitutions() { # collect_substitutions <text>
-  local s=$1 n=${#1} p=0 q c start depth sq=0 dq=0
+# With a second argument of 1 the text is heredoc text: quote characters are ordinary there (the shell runs
+# a substitution that follows an apostrophe), so quote state is not tracked.
+# Limit: text is otherwise read as shell words. An apostrophe in a comment, or in a heredoc other than the
+# `$(cat <<EOF` form handled below, starts a quote for this reader and hides what follows it.
+collect_substitutions() { # collect_substitutions <text> [1 = heredoc text, quotes are ordinary characters]
+  local s=$1 n=${#1} p=0 q c start depth sq=0 dq=0 lit=${2:-0}
   while [ "$p" -lt "$n" ]; do
     c=${s:p:1}
     if [ "$sq" -eq 1 ]; then
@@ -394,8 +398,8 @@ collect_substitutions() { # collect_substitutions <text>
     fi
     case "$c" in
       '\') p=$((p + 2)); continue ;;
-      "'") if [ "$dq" -eq 0 ]; then sq=1; fi ;;
-      '"') dq=$((1 - dq)) ;;
+      "'") if [ "$dq" -eq 0 ] && [ "$lit" -eq 0 ]; then sq=1; fi ;;
+      '"') if [ "$lit" -eq 0 ]; then dq=$((1 - dq)); fi ;;
       '`')
         start=$((p + 1)); q=$start
         while [ "$q" -lt "$n" ] && [[ "${s:q:1}" != '`' ]]; do
@@ -429,10 +433,12 @@ collect_substitutions "$cmd"
 # `$(cat <<'EOF' ... EOF)` is the usual way to pass a commit message or a pull request body: the lines up to the
 # terminator are text for cat, not commands, so they are not scanned (a message may name `rm -rf ~`). Only the
 # exact form "cat, heredoc operator, delimiter, end of line" is treated this way; anything after the terminator
-# is scanned. With an unquoted delimiter the shell still runs substitutions inside the text, so those are collected.
+# is scanned. With an unquoted delimiter the shell still runs substitutions inside the text, so those are
+# collected, with quote characters read as ordinary text (heredoc_text: the first line through the terminator).
 re_cat_heredoc='^[[:space:]]*cat[[:space:]]*<<-?[[:space:]]*(["'"'"'\\]?)([A-Za-z_][A-Za-z0-9_]*)["'"'"']?[[:blank:]]*'$'\r''?$'
 heredoc_rest=''
-strip_cat_heredoc() { # strip_cat_heredoc <body>; returns 0 and sets heredoc_rest/heredoc_quoted when the form matches
+heredoc_text=''
+strip_cat_heredoc() { # strip_cat_heredoc <body>; returns 0 and sets heredoc_rest/heredoc_text/heredoc_quoted when the form matches
   local body=$1 first rest line delim
   case "$body" in *$'\n'*) ;; *) return 1 ;; esac
   first=${body%%$'\n'*}
@@ -441,8 +447,10 @@ strip_cat_heredoc() { # strip_cat_heredoc <body>; returns 0 and sets heredoc_res
   delim=${BASH_REMATCH[2]}
   rest=${body#*$'\n'}
   heredoc_rest=''
+  heredoc_text=$first
   while :; do
     line=${rest%%$'\n'*}
+    heredoc_text+=$'\n'$line
     line=${line%$'\r'}
     while [[ "$line" == $'\t'* ]]; do line=${line#$'\t'}; done
     if [[ "$line" == "$delim" ]]; then
@@ -460,7 +468,8 @@ while [ "$sb" -lt "${#subst_bodies[@]}" ] && [ "$sb" -lt 64 ]; do
   [ -n "$body" ] || continue
   if strip_cat_heredoc "$body"; then
     if [ -n "$heredoc_rest" ]; then scan_command "$heredoc_rest"; fi
-    if [ "$heredoc_quoted" -eq 1 ]; then collect_substitutions "$heredoc_rest"; else collect_substitutions "$body"; fi
+    if [ "$heredoc_quoted" -eq 0 ]; then collect_substitutions "$heredoc_text" 1; fi
+    if [ -n "$heredoc_rest" ]; then collect_substitutions "$heredoc_rest"; fi
     continue
   fi
   scan_command "$body"
