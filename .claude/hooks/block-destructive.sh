@@ -435,27 +435,56 @@ collect_substitutions "$cmd"
 # exact form "cat, heredoc operator, delimiter, end of line" is treated this way; anything after the terminator
 # is scanned. With an unquoted delimiter the shell still runs substitutions inside the text, so those are
 # collected, with quote characters read as ordinary text (heredoc_text: the first line through the terminator).
-re_cat_heredoc='^[[:space:]]*cat[[:space:]]*<<-?[[:space:]]*(["'"'"'\\]?)([A-Za-z_][A-Za-z0-9_]*)["'"'"']?[[:blank:]]*'$'\r''?$'
+# The text after the terminator is then collected a second time the same way for an unquoted delimiter, because
+# the shell may not have ended the heredoc where this reader did (see below); a single-quoted substitution there is
+# therefore denied too.
+# The shell ends a heredoc at a line that equals the delimiter. Leading tabs are removed from that line only for
+# the `<<-` operator. In an unquoted heredoc a backslash at the end of a line joins the next line first (observed
+# with bash 5.3: a line holding only a backslash followed by EOF ends the heredoc; a carriage return after the
+# backslash is ignored on Cygwin and Git Bash, and is data elsewhere), so a line counts as a terminator when it
+# equals the delimiter on its own or joined with the lines it continues. Where the readings differ this ends the
+# text early, which is the safe direction: what follows is scanned as commands, and for an unquoted heredoc its
+# substitutions are collected with quote characters read as ordinary text as well.
+re_cat_heredoc='^[[:space:]]*cat[[:space:]]*<<(-?)[[:space:]]*(["'"'"'\\]?)([A-Za-z_][A-Za-z0-9_]*)["'"'"']?[[:blank:]]*'$'\r''?$'
 heredoc_rest=''
 heredoc_text=''
 strip_cat_heredoc() { # strip_cat_heredoc <body>; returns 0 and sets heredoc_rest/heredoc_text/heredoc_quoted when the form matches
-  local body=$1 first rest line delim
+  local body=$1 first rest raw line delim dash='' cont=0 acc='' t nb hit
   case "$body" in *$'\n'*) ;; *) return 1 ;; esac
   first=${body%%$'\n'*}
   [[ "$first" =~ $re_cat_heredoc ]] || return 1
-  heredoc_quoted=0; [ -n "${BASH_REMATCH[1]}" ] && heredoc_quoted=1
-  delim=${BASH_REMATCH[2]}
+  dash=${BASH_REMATCH[1]}
+  heredoc_quoted=0; [ -n "${BASH_REMATCH[2]}" ] && heredoc_quoted=1
+  delim=${BASH_REMATCH[3]}
   rest=${body#*$'\n'}
   heredoc_rest=''
   heredoc_text=$first
   while :; do
-    line=${rest%%$'\n'*}
-    heredoc_text+=$'\n'$line
-    line=${line%$'\r'}
-    while [[ "$line" == $'\t'* ]]; do line=${line#$'\t'}; done
-    if [[ "$line" == "$delim" ]]; then
+    raw=${rest%%$'\n'*}
+    heredoc_text+=$'\n'$raw
+    line=${raw%$'\r'}
+    hit=0
+    t=$line
+    if [ -n "$dash" ]; then while [[ "$t" == $'\t'* ]]; do t=${t#$'\t'}; done; fi
+    if [[ "$t" == "$delim" ]]; then hit=1; fi
+    if [ "$hit" -eq 0 ] && [ "$cont" -eq 1 ]; then
+      t=$acc$line
+      if [ -n "$dash" ]; then while [[ "$t" == $'\t'* ]]; do t=${t#$'\t'}; done; fi
+      if [[ "$t" == "$delim" ]]; then hit=1; fi
+    fi
+    if [ "$hit" -eq 1 ]; then
       case "$rest" in *$'\n'*) heredoc_rest=${rest#*$'\n'} ;; esac
       return 0
+    fi
+    cont=0
+    if [ "$heredoc_quoted" -eq 0 ]; then
+      t=$line; nb=0
+      while [[ "$t" == *'\' ]]; do t=${t%'\'}; nb=$((nb + 1)); done
+      if [ $((nb % 2)) -eq 1 ]; then
+        cont=1; acc=$acc${line%'\'}
+      else
+        acc=''
+      fi
     fi
     case "$rest" in *$'\n'*) rest=${rest#*$'\n'} ;; *) return 0 ;; esac
   done
@@ -469,7 +498,10 @@ while [ "$sb" -lt "${#subst_bodies[@]}" ] && [ "$sb" -lt 64 ]; do
   if strip_cat_heredoc "$body"; then
     if [ -n "$heredoc_rest" ]; then scan_command "$heredoc_rest"; fi
     if [ "$heredoc_quoted" -eq 0 ]; then collect_substitutions "$heredoc_text" 1; fi
-    if [ -n "$heredoc_rest" ]; then collect_substitutions "$heredoc_rest"; fi
+    if [ -n "$heredoc_rest" ]; then
+      collect_substitutions "$heredoc_rest"
+      if [ "$heredoc_quoted" -eq 0 ]; then collect_substitutions "$heredoc_rest" 1; fi
+    fi
     continue
   fi
   scan_command "$body"
