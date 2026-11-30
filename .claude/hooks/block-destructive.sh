@@ -390,6 +390,23 @@ scan_command() { # scan_command <text>
 # `$(cat <<EOF` form handled below, starts a quote for this reader and hides what follows it.
 collect_substitutions() { # collect_substitutions <text> [1 = heredoc text, quotes are ordinary characters]
   local s=$1 n=${#1} p=0 q c start depth sq=0 dq=0 lit=${2:-0}
+  # Unquoted heredoc text: the shell removes a backslash-newline (an odd run of backslashes, then a newline) before
+  # it expands anything, so `$`, backslash-newline, `(cmd)` is a substitution. Join such lines first; a carriage
+  # return before the newline is ignored on Cygwin and Git Bash. Joining where a shell does not only adds scanning.
+  if [ "$lit" -eq 1 ]; then
+    local out='' bs=0 nx
+    while [ "$p" -lt "$n" ]; do
+      c=${s:p:1}; nx=${s:p+1:1}
+      if [[ "$c" == '\' ]]; then bs=$((bs + 1)); out+=$c; p=$((p + 1)); continue; fi
+      if [ $((bs % 2)) -eq 1 ] && { [[ "$c" == $'\n' ]] || { [[ "$c" == $'\r' ]] && [[ "$nx" == $'\n' ]]; }; }; then
+        out=${out%?}
+        if [[ "$c" == $'\r' ]]; then p=$((p + 2)); else p=$((p + 1)); fi
+        bs=0; continue
+      fi
+      bs=0; out+=$c; p=$((p + 1))
+    done
+    s=$out; n=${#s}; p=0
+  fi
   while [ "$p" -lt "$n" ]; do
     c=${s:p:1}
     if [ "$sq" -eq 1 ]; then
