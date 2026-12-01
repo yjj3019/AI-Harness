@@ -1,6 +1,6 @@
 # Compound log navigation index (trial)
 
-Navigation only: read `docs/compound-log-active.md` first and the full `docs/compound-log.md` where the constitution requires it. The first 35 titles below (2026-10-23 to 2026-11-11) now live in `docs/compound-log.archive.md` (moved verbatim 2026-11-26 and 2026-11-27). Titles can miss relevant lessons; search and read the original entries. Regenerate or review this list when entries change.
+Navigation only: read `docs/compound-log-active.md` first and the full `docs/compound-log.md` where the constitution requires it. The first 41 titles below (2026-10-23 to 2026-11-11) now live in `docs/compound-log.archive.md` (moved verbatim 2026-11-26, 2026-11-27 and 2026-12-01). Titles can miss relevant lessons; search and read the original entries. Regenerate or review this list when entries change.
 
 - [2026-10-23] Setup - System Setup
 - [2026-10-25] Harness - Platform Paths
@@ -67,3 +67,15 @@ Navigation only: read `docs/compound-log-active.md` first and the full `docs/com
 - 2026-11-18: Nested Codex startup and fork run metadata
 - 2026-11-20: Hook trust and cross-platform test fixtures
 - 2026-11-21: Canary and evaluation oracle controls
+- 2026-11-21: PR merge candidate attestation recovery
+- 2026-11-22: Phase evidence-baseline - environment, test inventory and hook portability
+- [2026-11-25] Phase evidence-baseline (run 11) - Attestation tree, review rubric, hook guard limits, pilot grading
+- [2026-11-26] Phase evidence-baseline (run 12) - Fixture file lists, in-Phase log cleanup, ToolBroker recovery limits, CI-only suites
+- [2026-11-26] Phase evidence-baseline (run 13) - Merge before attestation, pending review findings, HANDOFF state, first signed key
+- [2026-11-27] Phase evidence-baseline (run 14) - Key rotation timing, attest last, gate-recorded statuses, tree-bound docs
+- [2026-11-27] Phase evidence-baseline (run 15) - Deployment shape before key controls, removing a control, host re-encryption, gate statuses
+- [2026-11-28] Phase evidence-baseline runs 16-18 - Test fixtures, duplicated guards, evidence cost
+- [2026-11-28] Phase evidence-baseline runs 19-20 - Policy numbers, key removal, chained commands, branch cleanup
+- [2026-11-28] Phase evidence-baseline run 21 - Conditional updates, duplicated guards, history rewrite, deferred nits
+- [2026-11-28] Phase evidence-baseline run 22 - Wrapper bypass, leak fixtures, scan coverage, CI-only suites, commit identity
+- [2026-12-01] Phase evidence-baseline run 23 - Lexical heredoc reader, shell fidelity, rejected attempts, gate process
