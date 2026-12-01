@@ -18,17 +18,11 @@
 const fs = require("fs");
 const path = require("path");
 
-const SECRETS = [
-  /AKIA[0-9A-Z]{16}/,
-  /-----BEGIN (RSA |OPENSSH |EC )?PRIVATE KEY-----/,
-  /ghp_[A-Za-z0-9]{30,}/,
-  /github_pat_[A-Za-z0-9_]{40,}/,
-  /glpat-[A-Za-z0-9_-]{20,}/,
-  /xox[baprs]-[A-Za-z0-9-]{10,}/,
-  /sk-[A-Za-z0-9]{16,}/,
-  /AIza[0-9A-Za-z_-]{30,}/,
-  /npm_[A-Za-z0-9]{20,}/,
-];
+// One token list for the repository scan, the evidence redaction and this guard (imported, not copied): the
+// copy that used to live here had fallen behind and missed several token families the repository scan refuses.
+const SECRETS = require("./secret-scan.js").TOKEN_PATTERNS;
+// Store-relative paths with forward slashes on every platform, so a link written as `dir/note` matches on Windows too.
+const posixRel = (root, file) => path.relative(root, file).split(path.sep).join("/");
 const PII_EMAIL = /\b[A-Za-z0-9._%+-]{2,64}@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/;
 
 // Skip directory symlinks: following them can escape the store root (out-of-root content
@@ -51,7 +45,7 @@ function walk(dir, out = []) {
 }
 
 function knownFile(files, root, relative) {
-  return files.some(file => path.relative(root, file) === relative);
+  return files.some(file => posixRel(root, file) === relative);
 }
 
 function main() {
@@ -82,14 +76,14 @@ function main() {
   }
   const indexExists = knownFile(files, root, "_index.md");
   if (!indexExists) errors.push("_index.md is missing at the store root");
-  const known = new Map(files.map((p) => [path.relative(root, p)]));
+  const known = new Set(files.map((p) => posixRel(root, p)));
   for (const file of files) {
-    const rel = path.relative(root, file);
+    const rel = posixRel(root, file);
     let text;
     try { text = fs.readFileSync(file, "utf8"); }
     catch (error) { ioErrors.push(`${rel}: cannot read file (${error.code || error.message})`); continue; }
     const body = text.replace(/^---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/, "");
-    for (const re of SECRETS) if (re.test(body)) errors.push(`${rel}: secret-shaped pattern matched (${re})`);
+    for (const { re, why } of SECRETS) if (re.test(body)) errors.push(`${rel}: secret-shaped pattern matched (${why})`);
     if (body.match(PII_EMAIL)) warnings.push(`${rel}: email-like token present (redact before dreaming)`);
     const links = [...body.matchAll(/\[\[([^\]|#]+)[^\]]*\]\]|\(([^)\s]+\.md[^)\s]*)\)/g)];
     for (const m of links) {
@@ -97,7 +91,9 @@ function main() {
       // External URLs, mailto/tel/scheme-relative links and pure anchors are not store files.
       if (/^(https?:|mailto:|tel:|\/\/|#)/i.test(raw)) continue;
       const target = raw.endsWith(".md") ? raw : raw + ".md";
-      if (!known.has(raw) && !known.has(target)) {
+      // A link may be written relative to the store root with or without a leading "./".
+      const fromRoot = target.replace(/\\/g, "/").replace(/^(\.\/)+/, "");
+      if (!known.has(raw) && !known.has(target) && !known.has(fromRoot)) {
         let adjacentExists;
         try { adjacentExists = fs.statSync(path.join(path.dirname(file), target)).isFile(); }
         catch (error) {

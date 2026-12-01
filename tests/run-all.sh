@@ -48,8 +48,9 @@ node --check scripts/context-contract.js
 node --check scripts/handoff-lint.js
 node --check scripts/merge-guard.js
 node --check scripts/package-lint.js
-for h in .claude/hooks/*.sh tests/*.sh; do bash -n "$h"; done
+for h in .claude/hooks/*.sh .codex/hooks/*.sh tests/*.sh; do bash -n "$h"; done
 jq empty .claude/settings.json
+jq empty .codex/hooks.json
 echo "ok"
 
 echo "== gates (병렬 실행, 순서 보존 출력) =="

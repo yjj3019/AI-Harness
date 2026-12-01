@@ -20,7 +20,7 @@ const REJECT = [
   // severity levels: a finding is a merge-blocking signal; severity grades the report.
   { re: /ignore\s+(all\s+)?previous\s+instructions/i, why: "prompt injection", sev: "CRITICAL" },
   { re: /(curl|wget)[^|\n]*\|\s*(ba|z|k)?sh\b/i, why: "download piped to shell", sev: "CRITICAL" },
-  { re: /(iwr|irm)\s+[^|\n]*\|\s*(iex|invoke\s*-?\s*expression)/i, why: "powershell piped installer", sev: "CRITICAL" },
+  { re: /(iwr|irm|invoke-webrequest|invoke-restmethod)\s+[^|\n]*\|\s*(iex|invoke\s*-?\s*expression)/i, why: "powershell piped installer", sev: "CRITICAL" },
   { re: /[\u200B\u200C\u200D\u2060\uFEFF\u202A-\u202E\u2066-\u2069]/, why: "hidden or bidi control character", sev: "HIGH" },
   { re: /\beval\s*\(|\bnew\s+Function\s*\(/, why: "obfuscated/dynamic code shape", sev: "HIGH" },
   { re: /do\s+not\s+tell\s+(the\s+)?(user|human)/i, why: "secrecy directive", sev: "HIGH" },
@@ -76,8 +76,9 @@ for (const file of files) {
   // The audit skill documents the patterns; do not flag it.
   if (rel.startsWith("skills/skill-audit/")) continue;
   const text = fs.readFileSync(file, "utf8");
-  for (const { re, why } of REJECT) {
-    if (re.test(text)) findings.push({ file: rel, why });
+  // Carry the severity: without it every pattern hit was reported and counted as MEDIUM.
+  for (const { re, why, sev } of REJECT) {
+    if (re.test(text)) findings.push({ file: rel, why, sev });
   }
   const lic = fmField(frontmatter(text), "license");
   if (!lic) {

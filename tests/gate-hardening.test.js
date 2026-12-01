@@ -520,6 +520,17 @@ test("phase-gate rejects an out-of-range PHASE_GATE_DOCTOR_TIMEOUT_MS", () => {
   }
 });
 
+test("phase-gate rejects an invalid PHASE_GATE_MAX_OUTPUT_BYTES with one line, not a stack trace", () => {
+  const gate = path.join(REPO, ".claude/workflows/phase-gate.js");
+  for (const value of ["abc", "0", "-1", "67108865", "1.5", ""]) {
+    const result = spawnSync(process.execPath, [gate, "list"], { encoding: "utf8", env: { ...process.env, PHASE_GATE_MAX_OUTPUT_BYTES: value } });
+    assert.equal(result.status, 1, value);
+    assert.equal(result.stderr.trim(), "ERROR: PHASE_GATE_MAX_OUTPUT_BYTES must be a positive integer up to 67108864", value);
+  }
+  const ok = spawnSync(process.execPath, [gate, "list"], { encoding: "utf8", env: { ...process.env, PHASE_GATE_MAX_OUTPUT_BYTES: "1024" } });
+  assert.equal(ok.status, 0, ok.stderr);
+});
+
 // The toolbroker suite is Python. Running it here puts it inside the bound Phase test command, so its
 // result is part of the Phase evidence and not only of the separate CI job.
 test("toolbroker unittest suite passes", (t) => {
