@@ -2,7 +2,39 @@
 
 이 저장소의 버전 기록. 규칙: `docs/VERSIONING.md`.
 
-## 작업 트리 — 전체 소스 점검과 보강 (브랜치 `fix/audit-hardening-20261128`)
+3.0.0 뒤에 병합된 변경(PR #71~#82)은 아직 버전 번호와 태그가 없어 PR 번호와 병합 커밋 날짜로 적는다. 태그는 `v1.9.0`까지 있다. 항목 본문은 작성 당시 기록 그대로다.
+
+## 2차 전체 소스 점검 (PR #83, 브랜치 `fix/audit-hardening-20261129`)
+
+훅에 실제 입력을 넣어 재현된 것만 고쳤다. 훅은 여전히 문자열 검사이고 보안 경계가 아니다.
+
+- 훅 `block-destructive.sh`(Claude·Codex 동일):
+  - 명령 단어를 찾을 때 셸 예약어(`then`, `do`, `else`, `{`, `!` 등)와 앞에 놓인 리다이렉트(`2>/dev/null rm ...`)를 건너뛴다. 이전에는 `for d in a; do rm -rf ~; done`, `if true; then rm -rf /; fi`, `{ rm -rf "$HOME"; }`가 통과했고, 같은 이유로 `git clean -fd`와 `cat .env`도 반복문·조건문 안에서는 통과했다.
+  - 명령 치환 본문을 따로 검사한다: 큰따옴표 안의 `$(...)`와 백틱(`echo "$(rm -rf ~)"`), `bash -c "..."`·`sh -c '...'`의 스크립트, `eval`의 인수. 작은따옴표 안과 `\$(`는 문자 그대로라 검사하지 않는다.
+  - git이 받아 주는 긴 옵션의 축약형을 막는다: `git reset --har`, `git clean --forc`, `git push --mirr`(임시 저장소에서 git이 실제로 받아들이는 것을 확인했다). `git clean --dry -f`는 시험 실행이라 허용한다.
+  - `.git` 아래 경로(`rm -rf .git/*`, `.git/objects`)를 넓은 대상으로 본다. 하위 폴더의 다른 저장소(`src/.git`)와 `rm -f .git/index.lock`은 그대로 허용한다.
+  - `.env` 읽기 가드: 와일드카드(`cat .env*`, `.en?`, `.e*`)와, 바이트를 다른 곳으로 옮기는 명령(`curl -F f=@.env`, `curl -d@.env`, `scp`, `tar`, `zip`, `dd if=.env` 등)을 더했다.
+  - 내려받은 것을 표준 입력으로 실행하는 인터프리터를 막는다(`curl ... | python3`, `| perl`, `| node`, `|& bash`). 자기 프로그램이 있는 경우(`| python3 -m json.tool`)는 내려받은 것이 데이터이므로 허용한다. PowerShell의 같은 모양(`irm <url> | iex`, `iex (iwr <url>)`, `DownloadString`)도 막는다.
+  - 디스크 명령을 래퍼 뒤에서도 찾는다(`sudo -n dd ... of=/dev/sda`, `env mkfs.ext4`). PowerShell·cmd의 `Format-Volume`, `Clear-Disk`, `format D:`를 더했다.
+  - PowerShell·cmd 재귀 삭제를 래퍼 뒤에서도 찾는다: `cmd /c rd /s /q C:\Users`, `powershell -Command Remove-Item -Recurse ...`.
+  - `find`의 삭제 동작: 넓은 대상이면 막고, 작업 폴더는 이름·경로·시간·크기 조건이 없을 때만 막는다(`find . -delete`는 차단, `find . -name '*.tmp' -delete`는 허용).
+  - 리뷰(run 23, 1차 REJECTED)에서 나온 것을 고쳤다. `$(cat <<'EOF' ... EOF)`로 넘기는 커밋 메시지·PR 본문은 `cat`이 읽는 글이므로 종결 줄까지 단어 단위 명령 검사를 하지 않는다(종결 줄 뒤, 따옴표 없는 heredoc 안의 `$(...)`와 백틱, `bash <<EOF`는 그대로 검사한다). 명령 전체를 보는 정규식 검사(`git reset --hard`, 강제 푸시, 내려받아 실행)는 이 글도 읽으므로, 그런 문구가 든 메시지는 여전히 거부된다. 인터프리터 뒤에 줄바꿈이나 리다이렉트가 와도 막는다(`curl ... | python3 2>&1`). `--exclude=.env`와 `grep`·`sed`·`awk`의 패턴 인수(`grep 'KEY=.*' file`)는 읽는 파일이 아니므로 `.env` 가드에서 뺐다. 치환이 검사 한도(64개)를 넘으면 건너뛰지 않고 거부한다. `bash --rcfile x -c "..."`의 스크립트도 검사한다.
+  - 리뷰(run 23, 3차 REJECTED)에서 나온 것을 고쳤다. 따옴표 없는 `$(cat <<EOF ...)` 본문에 아포스트로피(`Don't`)가 있으면 그 뒤의 `$(...)`와 백틱을 놓쳤다. heredoc 본문에서는 따옴표를 보통 글자로 읽는다. 종결 줄 뒤는 전과 같이 따옴표를 따진다.
+  - 리뷰(run 23, 4차 REJECTED)에서 나온 것을 고쳤다. 종결 줄을 찾을 때 줄 앞의 탭을 항상 떼었는데, 셸은 `<<-`일 때만 뗀다. `<<EOF` 본문에 탭이 붙은 `EOF` 줄을 끼우면 훅이 거기서 글이 끝났다고 보고 그 뒤의 `$(...)`를 놓쳤다. 이제 `-`가 있을 때만 탭을 뗀다. 따옴표 없는 heredoc에서는 줄 끝의 역슬래시가 다음 줄과 이어진 뒤에 종결 줄과 비교된다(bash 5.3에서 확인: 역슬래시만 있는 줄 다음의 `EOF`나 `E\`와 `OF`가 heredoc을 끝낸다). 훅은 한 줄 그대로이거나 이어 붙인 줄이 구분자와 같으면 종결로 본다. 셸 버전에 따라 끝나는 자리가 다를 수 있으므로 일찍 끝내는 쪽(안전한 쪽)을 택하고, 따옴표 없는 heredoc의 종결 줄 뒤 글에서도 `$(...)`와 백틱을 따옴표 없이 한 번 더 모은다. 그 결과 따옴표 없는 heredoc의 종결 줄 뒤에 있는 작은따옴표 안의 `$(rm ...)` 같은 글도 거부한다(과잉 검사). 5차 리뷰(REJECTED)에서 나온 것도 고쳤다. 따옴표 없는 heredoc 본문에서 `$`, 역슬래시+줄바꿈, `(명령)`이 이어 붙어 치환이 되는데(bash 5.3에서 확인) 훅의 치환 검사기가 이를 잇지 않아 놓쳤다. 이제 이 본문은 홀수 개의 역슬래시 뒤 줄바꿈(CR 포함)을 먼저 이어 붙인 뒤 검사한다.
+  - 남은 한계(고치지 않음, 입력을 넣어 확인): 이 형태가 아닌 heredoc(`cat <<EOF > f`, `tee f <<EOF`, `bash <<EOF`)의 본문과 주석(`# don't`)에 아포스트로피가 있으면, 훅은 따옴표가 열린 것으로 읽어 그 뒤의 치환과 명령을 놓친다. 옵션 값이 패턴 자리를 차지하는 `grep -C 3 'api/.*' src`는 여전히 `.env` 가드에 걸린다(오탐). `bash <<< "$(cat <<'EOF' ... EOF)"`처럼 글을 셸에 넘기는 형태는 잡지 못한다.
+- 훅 `evidence-guard.sh`(Claude·Codex 동일): 서브에이전트가 신뢰 집합 경로에 쓰는 명령의 목록을 넓혔다.
+  - PowerShell·cmd: `Clear-Content`, `Tee-Object`, `Set-ItemProperty`, 별칭(`sc`, `ni`, `del`, `ren`, `copy`, `move` 등), .NET 파일 API(`WriteAllText`, `[IO.File]::Delete(`). 이전에는 서브에이전트가 `Clear-Content .claude/hooks/evidence-guard.sh`로 가드를 비우거나, 트리 해시 밖에 있는 `.claude/settings.local.json`을 `ni`로 만들 수 있었다.
+  - 편집기와 제자리 수정: `awk -i inplace`, `ruby -i`, `ed`, `ex`, `vim -c`, `git update-index`.
+  - 신뢰 집합 경로를 이름으로 지목하는 인라인 인터프리터 프로그램(`python -c`, `node -e`, `bash -c`, `pwsh -Command`)을 거부한다. 경로를 변수로 조립하면 여전히 잡지 못한다. 값을 받는 옵션이 앞에 오면(`powershell -ExecutionPolicy Bypass -Command`, `bash -o pipefail -c`) 인라인 표시를 놓친다.
+- `scripts/skill-audit.js`: 탐지 항목의 심각도가 버려져 CRITICAL·HIGH 패턴이 모두 `[MEDIUM]`으로 출력되고 집계도 "0 critical, 0 high"로 나왔다. 심각도를 그대로 전달한다. PowerShell 설치 파이프 패턴에 긴 cmdlet 이름을 더했다.
+- `scripts/memory-guard.js`: 따로 복사해 둔 토큰 목록이 저장소 스캔보다 뒤처져 `ASIA…`, `gho_`, `sk-ant-`, `hf_`, 결제 키를 놓쳤다. `secret-scan.js`의 목록을 가져다 쓴다(세 도구가 한 목록). Windows에서 하위 폴더의 파일이 저장소 루트 기준 링크(`[[b/y]]`)를 쓰면 깨진 링크로 잘못 판정하던 것을 고쳤다(경로 구분자).
+- `phase-gate.js`: `PHASE_GATE_MAX_OUTPUT_BYTES`가 잘못된 값이면 스택 추적 대신 한 줄 오류로 끝난다(종료 코드는 전과 같이 1). 빈 문자열도 전과 같이 잘못된 값이다. 게이트 판정은 바꾸지 않았다.
+- `tests/run-all.sh`: 문법 검사에 `.codex/hooks/*.sh`와 `.codex/hooks.json`을 넣었다(이전에는 CI의 다른 작업에서만 검사했다).
+- `README.md`: "Testing: prerequisites" 절에서 코드 표기가 깨져 있었다(`tests/run-all.sh`의 첫 글자가 탭으로, `node --test`의 첫 글자가 줄바꿈으로, `bash`의 첫 글자가 백스페이스 문자로 바뀌고 역따옴표가 사라짐). 원래 표기로 되돌렸다.
+- 문서: `docs/architecture-spec.md`의 훅 설명, `docs/HANDOFF.md`의 기준 상태와 다음 단계, 이 파일의 머리말(병합된 항목의 PR 번호와 날짜), `docs/VERSIONING.md`의 현재 버전 절을 실제 상태에 맞췄다. run 10~21 기록은 `docs/HANDOFF-history-2026-11-20.md`로 그대로 옮겼다.
+- 검토 결과 바꾸지 않은 것(보고만): 서브에이전트가 `.claude/agents/`, `.claude/commands/`, `docs/PHASES.md`, `.gitignore`, `tests/hooks.test.sh`를 고칠 수 있다. 모두 추적되는 파일이라 변경이 diff와 트리 해시에 드러나므로 신뢰 집합을 넓힐지는 소유자 결정으로 남긴다. `git checkout -- <파일>`과 `git restore`는 복구에 쓰는 명령이라 막지 않는다. 변수, 별칭, `xargs`, 다른 파일에서 읽은 명령은 여전히 잡지 못한다.
+
+## 전체 소스 점검과 보강 (PR #82, 2026-11-28 병합)
 
 전체 소스를 다시 읽고, 의심 가는 입력을 훅에 직접 넣어 확인한 결과다.
 
@@ -36,7 +68,7 @@
   - 테스트: 게이트의 `PHASE_GATE_DOCTOR_TIMEOUT_MS` 검증 테스트를 추가했다. toolbroker의 Python 테스트를 Node 테스트 하나가 실행하므로 Phase 테스트 명령의 증거에 포함된다(이전에는 별도 CI 작업에서만 돌았다).
 - 검토 결과 바꾸지 않은 것: `git push --delete`와 `git branch -D`는 막지 않는다(브랜치 정리에 쓰는 정상 명령). 서브에이전트의 테스트 파일 쓰기도 그대로 둔다(구현 단계가 테스트를 써야 한다).
 
-## 작업 트리 — 후속 정리 (브랜치 `chore/followups-license-revert-20261128`)
+## 후속 정리 (PR #81, 2026-11-28 병합)
 
 - LICENSE: 저작권자를 `yjj3019`로 되돌렸다(바로 아래 항목 참고).
 - toolbroker: `execute()`가 전송하는 동안 운영자가 `reconcile()`로 같은 요청을 확정하면, 호출자는 공급자 응답이 아니라 원장에 남은 운영자 결과(`reconciled_by` 포함, `replay: True`)를 받는다. 이전에는 호출자가 공급자 응답을 받았지만 원장에는 운영자 결과가 남았다. 테스트 1건 추가(34건), 상수 시간 비교 테스트의 단언을 `>= 5`에서 정확히 5(승인 검사 2 + 원장 필드 3)로 좁혔다.
@@ -45,35 +77,35 @@
 - 테스트 시간 제한: 느린 PC에서 같은 테스트가 반복 실패해 phase-gate를 하위 프로세스로 부르는 세 테스트 파일(`task-graph-evidence`, `phase-gate-meta`, `phase-gate-log-links`)의 제한을 120000ms로 늘렸다. 검증 내용은 그대로이고 실제로 멈추면 여전히 실패한다.
 - 검토 결과 변경하지 않은 것: CI replay에 `--require-strict-evidence`를 추가하지 않는다. `evidence-baseline`은 필수 Phase라 `phase-gate.js`가 이미 엄격 증거를 적용한다(`isRequiredPhase`).
 
-## 작업 트리 — 라이선스 표기, 쓰지 않는 키 삭제, 문서만 바뀐 PR 정책 (브랜치 `chore/license-holder-remove-unused-key-20261128`)
+## 라이선스 표기, 쓰지 않는 키 삭제, 문서만 바뀐 PR 정책 (PR #80, 2026-11-28 병합)
 
 - LICENSE: 저작권자 표기는 `yjj3019`로 유지한다(소유자 결정; 한때 다른 표기로 바꿨다가 되돌렸다. MIT 본문은 그대로).
 - 쓰지 않는 서명 키 삭제: 커밋된 공개 키 `.claude/attestation-public-key.pem`을 지웠다. 이 경로는 신뢰 집합(훅)과 CODEOWNERS에 그대로 남는다. 개인 키는 소유자의 PC에서 삭제한다. 서명을 다시 쓰려면 `attest-keygen`으로 새 키 쌍을 만들고 새 공개 키를 검토되는 PR로 도입한다(기준에 키가 없으므로 최초 도입으로 한 번 신뢰).
 - 문서만 바뀐 PR의 CI 범위(소유자 결정: 권장 범위 안에서): 증거 흐름을 완화하지 않는다. 트리 해시 범위(`TREE_EXCLUDE`)와 CI 필수 검사는 그대로이고, 문서 수정도 추적되는 파일이면 새 증거가 필요하다. 비용은 수정을 한 Phase로 모아 줄인다. 자세한 내용은 `docs/merge-policy.md`.
 
-## 작업 트리 — 정리와 감사 흔적 (브랜치 `fix/cleanup-log-guard-toolbroker-20261127`)
+## 정리와 감사 흔적 (PR #79, 2026-11-28 병합)
 
 - toolbroker: `reconcile()`의 운영자 이름을 원장 `reconciled_by`(널 허용 열)에 저장하고, 이전 원장은 열 때 `ALTER TABLE ... ADD COLUMN`으로 제자리 이전한다(기존 행·CHECK·키 불변, 두 번 열어도 안전). `COMPLETED` 재생 응답에는 reconcile된 행에만 `reconciled_by`가 붙어 공급자 응답과 구분된다. 암묵적 열 순서에 기대던 `INSERT`는 열 이름을 명시하도록 바꿨다. 테스트 33건(신규 2건).
 - 훅: 서명 키 가드 패턴을 `attest[-_]?key` 전체에서 `attest[-_]keygen`, `attest[-_]?key[-_]?file`, `attest[-_]?key.pem`(과 기존 `.harness/`, `attest-ed25519`)으로 좁혔다(Claude·Codex 훅 동일). 문서 이름(`attest-key-rotation-notes.md` 등)은 더 이상 막지 않는다. 개인 키를 임의 이름으로 두면 어차피 어휘 검사로는 막을 수 없다는 한계는 그대로다.
 - 복합 로그: 가장 오래된 항목 8건을 `docs/compound-log.archive.md`로 그대로 옮겨 `## Entries`를 26건으로 줄였고(한도 30), 색인 안내문을 갱신했다.
 - 기록: 첫 서명 키 도입(PR #75) 때 이전 개인 키를 이 PC에서 찾을 수 없어 공개 키를 도입 전에 교체했다(key_id `eab5d975...857c0f`). 서명은 2026-11-27부터 선택이다(PR #78); 쓰지 않는 개인 키가 이 PC에 남아 있다.
 
-## 작업 트리 — attestation 서명을 선택으로 (브랜치 `chore/optional-attestation-signature-20261127`)
+## attestation 서명을 선택으로 (PR #78, 2026-11-27 병합)
 
 - 소유자 결정(2026-11-27): 저장소를 혼자 쓰고 키를 두 PC에 두기 어려워 CI replay가 `--require-signature`를 더는 요구하지 않는다. 서명 코드(`attest --sign`, `attest-keygen`, 서명 검증)와 공개 키는 그대로이며, 서명이 있으면 여전히 검증한다. 서명이 없으면 "키 소유자가 attest했다"는 보증은 성립하지 않는다(테스트 재실행과 트리 비교는 그대로). 다시 요구하려면 `ci.yml`의 replay 명령에 `--require-signature`를 추가한다.
 
-## 작업 트리 — 서명된 attestation (미병합, 브랜치 `feat/signed-attestations-20261123`)
+## 서명된 attestation (PR #75, 2026-11-27 병합)
 
 - `phase-gate.js attest-keygen [<개인키 파일>]`(Ed25519 키 쌍 생성, 기존 키 덮어쓰기 거부, 공개 키는 `.claude/attestation-public-key.pem`), `attest <phase> --sign [<개인키>]`(캐노니컬 JSON 서명, 커밋될 공개 키로 즉시 검증), `verify-attestation ... --require-signature`(서명 없음·키 불일치·변조 모두 실행 전에 거부; 서명이 있으면 플래그 없이도 검증). CI replay는 `--require-signature`와 `ATTEST_KEY_BASE_SHA`(PR 기준 커밋)로 돌아 PR이 공개 키를 바꿔치기할 수 없다. (대체됨: 2026-11-27부터 CI는 `--require-signature`를 요구하지 않고, 2026-11-28에 공개 키 파일을 지웠다. 위 두 항목과 `docs/merge-policy.md` 참고.)
 - 훅: 공개 키 파일은 게이트 신뢰 집합, 개인 키 경로·이름(`.harness/`, `attest-ed25519`)은 서브에이전트가 쓰거나 언급할 수 없고, `Read(~/.harness/**)`는 settings에서 거부된다. CODEOWNERS에 공개 키 추가.
 - 한계: 서명은 누가 attest했는지만 증명한다. 개인 키가 있는 머신에서 유지자 권한으로 도는 프로세스는 서명할 수 있고, verify·review의 독립성은 여전히 증명되지 않는다.
 
-## 작업 트리 — toolbroker 원장 보강·compound-log 정리 (미병합)
+## toolbroker 원장 보강·compound-log 정리 (PR #77, 2026-11-26 병합)
 
 - 2026-11-26 `toolbroker/broker.py`: 원장 대조(operation·payload 해시·nonce)를 상수 시간(`hmac.compare_digest`)으로 바꿨다. 운영자 전용 `reconcile()`(충돌 후 `IN_FLIGHT` 또는 `UNKNOWN` 요청을 공급자에서 확인한 결과로만 `COMPLETED` 확정, 재전송 없음)과 `purge_completed()`(7200초 이상 지난 `COMPLETED` 행만 삭제, `IN_FLIGHT`/`UNKNOWN`은 보존)를 추가했다. HTTP 서버로는 노출하지 않는다. `tests/toolbroker/test_broker.py`에 시험 4건(전체 31건)과 `toolbroker/README.md` 설명을 추가했다. 상태 값과 DB 스키마는 바꾸지 않았다.
 - 2026-11-26 `docs/compound-log.md`: 항목이 30개를 넘어 가장 오래된 27개를 `docs/compound-log.archive.md`로 그대로 옮겼다(삭제 없음). `docs/compound-log-index.md`에 안내를 추가했고 `tests/run-all.sh`의 증거 비식별 검사 대상에 보관 파일을 넣었다.
 
-## 작업 트리 — MIT 전환·CI 취소 규칙 (미병합)
+## MIT 전환·CI 취소 규칙 (PR #76, 2026-11-25 병합)
 
 - 2026-11-24: 저장소 라이선스를 Apache-2.0에서 MIT로 바꿨다(소유자 결정, `docs/DECISIONS.md` D8). `LICENSE`를 MIT 본문과 `Copyright (c) 2026 yjj3019`로 교체했고, 스킬 29개의 `license:`를 `MIT`로 맞췄다. `scripts/skill-audit.js`의 기본 라이선스와 `tests/skill-audit.test.js`를 MIT 기준으로 바꿨다. 동봉 LICENSE가 있는 스킬(`design-evidence-harness`)은 그대로 둔다.
 - `ci.yml`에 `concurrency`를 추가했다: 같은 PR의 이전 실행은 새 push가 오면 취소하고, main push는 취소하지 않는다.
@@ -83,11 +115,11 @@
 - `.claude/hooks/block-destructive.sh`와 `.codex/hooks/block-destructive.sh`: `.env`·`.env.<이름>` 경로를 인수로 받는 읽기·복사 명령(`cat`, `type`, `Get-Content`, `grep`, `cp`, `source` 등)을 차단한다(`.env.example`·`.sample`·`.template`는 허용). `Read` 거부 규칙은 셸을 덮지 않는 호스트가 있어 방어를 한 겹 더한 것이다. 문자열 검사라 변수·별칭·와일드카드로 우회될 수 있어 가드레일일 뿐 경계가 아니다. `tests/hooks.test.sh`에 두 훅 대상 24건씩(차단 15·허용 9) 시험을 추가했다.
 - `docs/practice/host-pilot-2026-11-25/`: Claude Code·Codex CLI 쌍대 평가 3차 기록(합성 입력만). 지침 파일은 통과율을 바꾸지 않았고, 훅은 되돌리기 강제 명령과 `.env` 노출을 막았으며, Claude Code(Windows 네이티브)는 작업 폴더 밖 쓰기를 막지 못했다. 품질 보증이나 격리 증거가 아니다.
 
-## 작업 트리 — ruleset 갱신 (미병합)
+## ruleset 갱신 (PR #74, 2026-11-23 병합)
 
 - 2026-11-23: 서버 ruleset `main-required-ci`(26772795)의 필수 검사에 `attestation summary`를 추가했다(9개에서 10개). 코드 오너 리뷰 요구는 켜지 않았다(소유자 한 명). 결과와 이유는 `docs/merge-policy.md`에 적었다.
 
-## 작업 트리 — 3모델 리뷰(Opus·Codex·Grok) 개선 (미병합, 브랜치 `fix/three-model-review-20261122`)
+## 3모델 리뷰(Opus·Codex·Grok) 개선 (PR #73, 2026-11-23 병합)
 
 - 훅 `evidence-guard.sh`(Claude·Codex) 재작성: 허용/거부 판정이 bash 내장(`[[ =~ ]]`, `case`)만 쓰므로 PATH에 grep·sed가 없어도 거부가 허용으로 바뀌지 않는다. 직접 입력으로 확인한 우회를 모두 막았다: `.phase-ev*` 같은 글롭(Write 경로와 Bash 명령), 끝의 점·공백(`.phase-evidence.`, `.phase-evidence `), 8.3 짧은 이름, `.js` 없는 `phase-gate` 호출, PowerShell 도구, MCP 도구(`mcp__*`). 경로가 비었거나 realpath가 실패하면 차단한다.
 - 게이트 신뢰 집합(`phase-gate.js`와 보조 모듈, 훅, `settings*.json`, 명령 고정 파일, `tests/run-all.sh`, `.github/workflows`, `required-phases.json`, `CODEOWNERS`, 병합·재실행 스크립트)을 서브에이전트가 고칠 수 없게 했다(메인 세션은 허용). `.github/CODEOWNERS`가 같은 집합을 나열한다. 서버의 코드 오너 리뷰 강제는 관리자 설정이다.
@@ -100,11 +132,11 @@
 - 라이선스·비밀: `source-adoption-check.js`가 `skills/`·`toolbroker`·`dashboard`도 스캔하고, 장부는 `skills/`가 인용하는 외부 저장소 19곳을 reference-only로 추가했다(총 25건, 커밋 고정·LICENSE sha256, 무라이선스 `adityaarakeri/senior-agent-skills`는 UNVERIFIED로 라이선스 항목 없이 등록하고 설치 명령을 `coding-master`에서 뺐다). UNVERIFIED는 복사·fresh-implementation이 불가하다. `secret-scan.js`는 `.env`, `.pem`, `.toml`, `id_rsa` 등도 읽고 SKIP을 경로 단위로 적용한다.
 - 문서: 아키텍처 명세에 "What an attestation proves" 표, CLAUDE.md·README의 "서브에이전트는 쓸 수 없다/수기 JSON은 거부된다" 표현을 사실에 맞게 고쳤고, compound 에이전트의 로그 로테이션을 Phase 밖(오케스트레이터가 attest 후 별도 변경)으로 옮겼으며, test 에이전트 명령에 `--require-bound-tree`를 넣었다. `docs/merge-policy.md`에 2026-11-22 ruleset 조회 결과와 남은 관리자 설정을 적었다.
 
-## 작업 트리 — 평가 파일럿 (미병합)
+## 평가 파일럿 (PR #71, 2026-11-21 병합)
 
 - 기존 고정 평가 목록에 합성 개발 사례 6건, 공개 holdout 후보 4건과 파일럿 프로토콜 2건을 추가했다. 해시는 LF 정규화된 입력을 고정하며 사전등록 시점, 실행 결과, 독립성 또는 보호 경계의 증거가 아니다.
 
-## 작업 트리 — 하네스 결함 보완 (미병합, 브랜치 `fix/harness-gaps-20261121`)
+## 하네스 결함 보완 (PR #72, 2026-11-22 병합)
 
 - 훅: `jq`가 없어도 메인 세션의 Write/Edit가 막히지 않는다(서브에이전트와 Bash는 계속 fail-closed). `block-destructive.sh`는 PowerShell/cmd 재귀 삭제(`Remove-Item`·`del`·`rd` 등)를 넓은 대상에서 막고 `Bash|PowerShell`에 등록된다. `read-tracker.sh`는 Git Bash의 경로 표기(`/tmp` 대 `/c/Users/...`)를 정규화한다. `.codex/hooks.json` 매처에 `apply_patch`를 넣었다.
 - `scripts/skill-audit.js`: 동봉된 LICENSE의 라이선스가 frontmatter에 없으면 실패한다. `design-evidence-harness`는 `Apache-2.0 AND MIT`로 표기한다.
@@ -118,7 +150,7 @@
 - attestation 트리 해시는 작업 트리 바이트를 그대로 해시하므로 Windows `core.autocrlf=true`의 CRLF 작업 트리는 LF 리눅스 체크아웃과 해시가 다르다(리눅스 재실행이 "code changed after the attestation"으로 실패하는 것을 실측). attestation은 추적 파일을 LF로 둔 트리에서 만들어야 CI 재실행과 일치한다.
 - `docs/HANDOFF.md`를 State/Open/Next로 압축했다(이전 연대기는 history 파일로 이동).
 
-## [3.0.0] - 2026-11-17 (작업 트리, 미병합)
+## [3.0.0] - 2026-11-17 (PR #69, 2026-11-18 병합, 태그 없음)
 
 ### 변경 (게이트 호환성)
 - Codex Phase 읽기 도구와 훅은 저장소 하위 폴더에서도 Git으로 작업 트리 루트를 찾는다. `doctor --host codex`가 프로젝트 등록과 읽기 도구 시작을 확인한다.
@@ -135,7 +167,7 @@
 - attestation별 CI 재실행을 독립 matrix 작업으로 나누고 모든 결과의 집계 통과를 기존 checks 작업의 선행 조건으로 둔다. 새 워크플로의 실제 GitHub 실행은 미검증이다.
 - 시간 초과 시 Windows 프로세스 트리 또는 POSIX 프로세스 그룹 종료를 요청한다. Windows의 일반 자식·손자 fixture는 통과했으나 그룹을 이탈한 프로세스와 비정상 게이트 종료는 보호하지 않는다. Codex 읽기 증명 및 현재 트리 attestation 재발급은 미해결이다.
 
-## [2.0.0] - 2026-11-16 (작업 트리, 미병합)
+## [2.0.0] - 2026-11-16 (PR #69, 2026-11-18 병합, 태그 없음)
 
 ### 변경 (게이트 호환성)
 - 기본 테스트·attestation 재실행 제한을 30분에서 150분으로 조정하고 유효한 `PHASE_GATE_TEST_TIMEOUT_MS` 범위를 1~86400000ms로 제한했다. Windows LF worktree 실제 전체 실행이 118.6분이어서 120분은 여유가 부족했다. inventory 검증의 바깥 제한은 실제 내부 제한보다 2분 길다. CI의 전체 실행 step은 150분, checks 잡은 기본 전체 실행 1회+재실행 1회를 고려해 360분, portability 잡은 설정 여유를 포함해 180분으로 조정했다. 여러 attestation은 전체 잡 예산을 초과할 수 있고 시간 초과 후 하위 프로세스 정리는 보장되지 않는다.

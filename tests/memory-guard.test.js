@@ -111,3 +111,43 @@ test("an out-of-root symlink is skipped, never reaching files outside the store"
     assert.match(r.stdout, /2 files ok/);
   } finally { fs.rmSync(root, { recursive: true, force: true }); fs.rmSync(outside, { recursive: true, force: true }); }
 });
+
+test("a link written from the store root resolves from a subdirectory on every platform", () => {
+  const { root, write } = store();
+  try {
+    write("_index.md", "date: 2026-11-05\n- [[a/x]]\n- [note](./b/y.md)\n");
+    write("a/x.md", "date: 2026-11-05\nsee [[b/y]] and [[x]]\n");
+    write("b/y.md", "date: 2026-11-05\nfact\n");
+    const r = run(root);
+    assert.equal(r.status, 0, r.stderr);
+    // Negative control: the same shape with a target that does not exist is still a broken link.
+    write("a/x.md", "date: 2026-11-05\nsee [[b/missing]]\n");
+    const broken = run(root);
+    assert.equal(broken.status, 1);
+    assert.match(broken.stderr, /a\/x\.md: broken link -> b\/missing/);
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+test("the guard refuses every token family the repository scan knows", () => {
+  const { TOKEN_PATTERNS } = require("../scripts/secret-scan.js");
+  // Built from parts so this file holds no literal credential shape.
+  const samples = {
+    "aws access key": "AS" + "IA" + "ABCDEFGHIJKLMNOP",
+    "github token": "gh" + "o_" + "a".repeat(36),
+    "provider api key": "sk-" + "ant-" + "a".repeat(30),
+    "model hub token": "h" + "f_" + "a".repeat(34),
+    "payment provider live key": "sk_" + "live_" + "a".repeat(20),
+  };
+  for (const [why, sample] of Object.entries(samples)) {
+    assert.ok(TOKEN_PATTERNS.some(p => p.why === why && p.re.test(sample)), "the sample must match the shared list: " + why);
+    const { root, write } = store();
+    try {
+      write("_index.md", "date: 2026-11-05\n- [[a]]\n");
+      write("a.md", "date: 2026-11-05\nvalue " + sample + "\n");
+      const r = run(root);
+      assert.equal(r.status, 1, why + ": " + r.stdout + r.stderr);
+      assert.ok(r.stderr.includes("a.md: secret-shaped pattern matched (" + why + ")"), r.stderr);
+      assert.ok(!r.stderr.includes(sample), "the token itself must not be printed");
+    } finally { fs.rmSync(root, { recursive: true, force: true }); }
+  }
+});
