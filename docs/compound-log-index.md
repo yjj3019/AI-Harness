@@ -67,6 +67,8 @@ Navigation only: read `docs/compound-log-active.md` first and the full `docs/com
 - 2026-11-18: Nested Codex startup and fork run metadata
 - 2026-11-20: Hook trust and cross-platform test fixtures
 - 2026-11-21: Canary and evaluation oracle controls
+- 2026-11-21: PR merge candidate attestation recovery
+- 2026-11-22: Phase evidence-baseline - environment, test inventory and hook portability
 - [2026-11-25] Phase evidence-baseline (run 11) - Attestation tree, review rubric, hook guard limits, pilot grading
 - [2026-11-26] Phase evidence-baseline (run 12) - Fixture file lists, in-Phase log cleanup, ToolBroker recovery limits, CI-only suites
 - [2026-11-26] Phase evidence-baseline (run 13) - Merge before attestation, pending review findings, HANDOFF state, first signed key
