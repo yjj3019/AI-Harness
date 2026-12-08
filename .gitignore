@@ -18,3 +18,17 @@ __pycache__/
 
 # Local DSH/playwright bundle (environment tooling, not project source)
 dsh-mcp-playwright/
+
+# DRM-risky binaries: the Windows DRM agent (NASCA) can encrypt OOXML/PDF files in
+# place, so they show up as byte changes in git. Keep them out of git and keep a
+# byte-identical copy with a .txt suffix instead (for example 05-report.docx.txt).
+*.pptx
+*.pptm
+*.potx
+*.docx
+*.docm
+*.dotx
+*.xlsx
+*.xlsm
+*.xltx
+*.pdf
