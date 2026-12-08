@@ -79,3 +79,6 @@ Navigation only: read `docs/compound-log-active.md` first and the full `docs/com
 - [2026-11-28] Phase evidence-baseline run 21 - Conditional updates, duplicated guards, history rewrite, deferred nits
 - [2026-11-28] Phase evidence-baseline run 22 - Wrapper bypass, leak fixtures, scan coverage, CI-only suites, commit identity
 - [2026-12-01] Phase evidence-baseline run 23 - Lexical heredoc reader, shell fidelity, rejected attempts, gate process
+- [2026-12-01] Phase evidence-baseline run 24 - Archive and index parity, probing before shipping, report counts, test cost
+- [2026-12-08] External survey and local history rewrite - Lexical router baseline, DRM host files, unpushed rewrite
+- [2026-12-09] Source audit rounds 1-10 - Hook bypasses, gate fail-opens, scan gaps
