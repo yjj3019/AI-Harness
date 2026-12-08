@@ -185,4 +185,4 @@ if (require.main === module) {
   if (findings.length) process.exit(1);
   console.log("secret-scan: clean");
 }
-module.exports = { scan, TOKEN_PATTERNS, personalEmails };
+module.exports = { scan, TOKEN_PATTERNS, PATTERNS, personalEmails };

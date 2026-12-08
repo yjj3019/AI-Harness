@@ -152,3 +152,16 @@ test("skill-audit flags the long cmdlet names of a PowerShell piped installer", 
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("skill-audit treats a tree with no SKILL.md as invalid input, not as a clean result", () => {
+  const { mkdtempSync, rmSync } = require("node:fs");
+  const os = require("node:os");
+  const dir = mkdtempSync(path.join(os.tmpdir(), "skill-audit-empty-"));
+  try {
+    const r = spawnSync(process.execPath, [script, dir], { encoding: "utf8", timeout: 30000 });
+    assert.equal(r.status, 2, `exit ${r.status}: ${r.stdout}${r.stderr}`);
+    assert.match(r.stderr, /no SKILL\.md found/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

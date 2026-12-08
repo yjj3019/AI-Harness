@@ -10,10 +10,14 @@ const { inspectTestSummary } = require(path.join(__dirname, "..", ".claude", "wo
 function gate(output, minTests, maxSkipped) {
   const r = inspectTestSummary(output, true);
   if (!r.ok) return { ok: false, message: "node test summary rejected: " + JSON.stringify(r) };
-  if (r.total < minTests) return { ok: false, message: `node test summary rejected: ${r.total} tests ran, minimum tests ${minTests}` };
-  if (r.skipped > maxSkipped) return { ok: false, message: `node test summary rejected: ${r.skipped} skipped, maximum skipped ${maxSkipped}` };
-  return { ok: true, message: `test summary: ${r.passed} passed, ${r.skipped} skipped of ${r.total} (minimum ${minTests}, maximum skipped ${maxSkipped})` };
+  // The minimum is a floor on tests that actually ran: `total` includes skipped and todo tests, so a suite that
+  // skips (or parks) almost everything used to satisfy it with a single real pass.
+  if (r.passed < minTests) return { ok: false, message: `node test summary rejected: ${r.passed} tests passed, minimum tests ${minTests}` };
+  const notRun = r.skipped + (r.todo || 0);
+  if (notRun > maxSkipped) return { ok: false, message: `node test summary rejected: ${notRun} skipped or todo, maximum skipped ${maxSkipped}` };
+  return { ok: true, message: `test summary: ${r.passed} passed, ${notRun} skipped or todo of ${r.total} (minimum ${minTests}, maximum skipped ${maxSkipped})` };
 }
+
 
 if (require.main === module) {
   const [file, minTests, maxSkipped] = process.argv.slice(2);

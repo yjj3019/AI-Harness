@@ -72,7 +72,9 @@ const EVIDENCE_CONTRACT = {
 
 function checkEvidence(channel, file) {
   const data = JSON.parse(fs.readFileSync(file, "utf8"));
-  const required = EVIDENCE_CONTRACT[channel] || [];
+  // An unknown channel had no required fields, so any JSON passed as "ok". Refuse it instead.
+  if (!Object.prototype.hasOwnProperty.call(EVIDENCE_CONTRACT, channel)) return [`unknown evidence channel ${JSON.stringify(channel)}`];
+  const required = EVIDENCE_CONTRACT[channel];
   const missing = required.filter((k) => !(k in data));
   const status = data.status;
   const okStatus = ["SUCCESS", "PARTIAL_SUCCESS", "FAILURE", "SKIPPED"].includes(status);
@@ -94,8 +96,11 @@ function checkScorecard(file) {
   if (items.length === 0) return ["scorecard has no items (a scorecard with no measured rows is no evaluation)"];
   const bad = [];
   for (const it of items) {
-    const label = it && typeof it.item === "string" ? it.item : "?";
-    if (typeof label === "?" || !label) { bad.push("item label missing"); continue; }
+    // A missing or non-string label was silently accepted before: `typeof label === "?"` is never true, and
+    // `it` may be null (which also threw). Both are now a reported defect instead of a pass.
+    if (it === null || typeof it !== "object" || Array.isArray(it)) { bad.push("item is not an object"); continue; }
+    const label = typeof it.item === "string" && it.item.trim() !== "" ? it.item : "";
+    if (!label) { bad.push("item label missing"); continue; }
     if (it.unknown === true) {
       // UNKNOWN 명시 = 허용 (미검증은 UNKNOWN 표기 규율) — 단 사유(reason)는 필수.
       if (typeof it.reason !== "string" || it.reason.trim() === "") bad.push(label + ": UNKNOWN item without reason (why unmeasured?)");
@@ -126,6 +131,11 @@ function main() {
     if (f) { console.log(`design-channel-check ${cmd}:\n - ${f.slice(0, 20).join("\n - ")}` + (f.length > 20 ? `\n - … ${f.length - 20} more` : "")); process.exit(1); }
     console.log(`design-channel-check ${cmd}: clean (${files.length} files)`);
   } else if (cmd === "evidence" && arg && arg2) {
+    // A misspelled channel is a usage error (2), not a design-contract verdict (1).
+    if (!Object.prototype.hasOwnProperty.call(EVIDENCE_CONTRACT, arg)) {
+      console.error(`design-channel-check: unknown evidence channel ${JSON.stringify(arg)} (expected ${Object.keys(EVIDENCE_CONTRACT).join(", ")})`);
+      process.exit(2);
+    }
     const f = hits(checkEvidence(arg, arg2) || []);
     if (f) { console.log(`design-channel-check evidence ${arg}: FAIL\n - ${f.join("\n - ")}`); process.exit(1); }
     console.log(`design-channel-check evidence ${arg}: ok`);
@@ -140,4 +150,7 @@ function main() {
   }
 }
 
-main();
+// Unreadable or malformed input is invalid input (2), never a pass and never the "FAIL" verdict (1) that a
+// real design-contract defect produces.
+try { main(); }
+catch (error) { console.error(`design-channel-check: ${error.code || error.message}`); process.exit(2); }

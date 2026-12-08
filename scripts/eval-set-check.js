@@ -10,8 +10,15 @@ const path = require("node:path");
 const file = process.argv[2] || path.join(__dirname, "..", "docs", "eval-set", "eval-set.json");
 
 function main() {
-  const list = JSON.parse(fs.readFileSync(file, "utf8"));
-  if (list.schema !== 1 || !Array.isArray(list.entries) || list.entries.length === 0) {
+  let list;
+  // A manifest that cannot be read or parsed is invalid input (2), not a changed pin (1): the CI log must
+  // not read a broken file as "the evaluation set drifted".
+  try { list = JSON.parse(fs.readFileSync(file, "utf8")); }
+  catch (error) {
+    process.stderr.write(`eval-set-check: cannot read ${file} (${error.code || error.message})\n`);
+    process.exit(2);
+  }
+  if (list === null || typeof list !== "object" || list.schema !== 1 || !Array.isArray(list.entries) || list.entries.length === 0) {
     process.stderr.write("eval-set-check: invalid eval-set manifest\n");
     process.exit(2);
   }

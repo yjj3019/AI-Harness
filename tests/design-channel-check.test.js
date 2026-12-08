@@ -94,7 +94,8 @@ test("design channel scorecard: item without metric/UNKNOWN or without evidence 
   assert.equal(noEvidence.status, 1);
   assert.match(noEvidence.out, /without evidence/);
   const badJson = run(["scorecard", tmp(t, "bad.json", "{ nope")]);
-  assert.equal(badJson.status, 1);
+  // Malformed input is invalid input (2), not the design-contract verdict (1) that a real defect produces.
+  assert.equal(badJson.status, 2);
 });
 
 test("design channel scorecard (C3 v1.7.0): UNKNOWN requires reason, metric must be numeric, empty items rejected", (t) => {
@@ -124,4 +125,19 @@ test("design channel scorecard (C3 v1.7.0): UNKNOWN requires reason, metric must
   const emptyBare = run(["scorecard", tmp(t, "empty2.json", JSON.stringify([]))]);
   assert.equal(emptyBare.status, 1);
   assert.match(emptyBare.out, /no items/);
+});
+
+test("design channel: an unknown evidence channel is a usage error, a bad item is a contract failure", (t) => {
+  // Before: EVIDENCE_CONTRACT[channel] || [] made an unknown channel require nothing, so any JSON printed "ok".
+  const unknown = run(["evidence", "htlm", tmp(t, "ev.json", JSON.stringify({ status: "SUCCESS" }))]);
+  assert.equal(unknown.status, 2);
+  assert.match(unknown.err, /unknown evidence channel/);
+  // Before: `typeof label === "?"` was never true, so an item without a label passed.
+  const noLabel = run(["scorecard", tmp(t, "nolabel.json", JSON.stringify({ items: [{ metric: 4, evidence: "x" }] }))]);
+  assert.equal(noLabel.status, 1);
+  assert.match(noLabel.out, /item label missing/);
+  // Before: a null item threw a TypeError instead of a verdict.
+  const nullItem = run(["scorecard", tmp(t, "nullitem.json", JSON.stringify({ items: [null] }))]);
+  assert.equal(nullItem.status, 1);
+  assert.match(nullItem.out, /item is not an object/);
 });

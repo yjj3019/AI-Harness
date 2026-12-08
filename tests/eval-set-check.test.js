@@ -58,3 +58,16 @@ test("eval-set check: CRLF/CR inputs hash identically to pinned LF digest (platf
     assert.match(r.stdout, /2 pinned eval inputs match/);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
+
+test("eval-set check: a malformed or unreadable manifest is invalid input (2), not a changed pin (1)", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "evalset-bad-"));
+  try {
+    const f = path.join(dir, "eval-set.json");
+    fs.writeFileSync(f, '{"schema":1');
+    const broken = spawnSync(process.execPath, [SCRIPT, f], { encoding: "utf8" });
+    assert.equal(broken.status, 2, broken.stderr);
+    assert.match(broken.stderr, /cannot read/);
+    const missing = spawnSync(process.execPath, [SCRIPT, path.join(dir, "nope.json")], { encoding: "utf8" });
+    assert.equal(missing.status, 2, missing.stderr);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});

@@ -113,7 +113,14 @@ test("the node summary gate rejects empty, all-skipped, too-small and too-skippy
     "ℹ tests " + tests, "ℹ suites 0", "ℹ pass " + pass, "ℹ fail 0", "ℹ cancelled 0", "ℹ skipped " + skipped, "ℹ todo 0", "ℹ duration_ms 5",
   ].join("\n");
   assert.equal(summaryGate(spec(458, 448, 10), 400, 20).ok, true);
-  assert.match(summaryGate(spec(458, 448, 10), 400, 20).message, /448 passed, 10 skipped of 458/);
+  assert.match(summaryGate(spec(458, 448, 10), 400, 20).message, /448 passed, 10 skipped or todo of 458/);
+  // The floor is on tests that ran, not on the declared total: one pass with 457 skips is not 400 tests.
+  assert.equal(summaryGate(spec(458, 1, 457), 400, 500).ok, false, "one real pass is below the minimum");
+  assert.match(summaryGate(spec(458, 1, 457), 400, 500).message, /1 tests passed, minimum tests 400/);
+  assert.equal(summaryGate(spec(458, 448, 10), 448, 20).ok, true, "the minimum counts passes");
+  // todo tests are parked work, not executed work.
+  const todoHeavy = ["ℹ tests 400", "ℹ suites 0", "ℹ pass 5", "ℹ fail 0", "ℹ cancelled 0", "ℹ skipped 0", "ℹ todo 395", "ℹ duration_ms 5"].join("\n");
+  assert.equal(summaryGate(todoHeavy, 400, 20).ok, false, "todo tests do not satisfy the minimum or the skip budget");
   assert.equal(summaryGate("", 1, 20).ok, false, "no summary at all");
   assert.equal(summaryGate(spec(15, 15, 0), 400, 20).ok, false, "fifteen empty files pass but are too few tests");
   assert.match(summaryGate(spec(15, 15, 0), 400, 20).message, /minimum tests 400/);

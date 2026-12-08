@@ -14,12 +14,15 @@
 "use strict";
 const fs = require("fs");
 
-// One list for both tools (imported, not copied): a token family added to the repository scan is refused here too.
-const PATTERNS = require("./secret-scan.js").TOKEN_PATTERNS.map(({ re, why }) => ({ re: new RegExp(re.source, "g"), label: why }));
+// Both rule lists are imported, not copied: every family the repository scan refuses is refused here too,
+// including the generic hardcoded-credential rules. Every flag is preserved (dropping `i`/`m` would silently
+// widen or narrow a rule); only `g` is added for matchAll.
+const { PATTERNS } = require("./secret-scan.js");
+const RULES = PATTERNS.map(({ re, why }) => ({ re: new RegExp(re.source, re.flags.includes("g") ? re.flags : re.flags + "g"), label: why }));
 
 function scan(text) {
   const hits = [];
-  for (const { re, label } of PATTERNS) {
+  for (const { re, label } of RULES) {
     for (const m of text.matchAll(re)) hits.push({ label, sample: m[0].slice(0, 4) + "...<redacted>" });
   }
   return hits;

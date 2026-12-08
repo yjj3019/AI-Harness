@@ -45,6 +45,11 @@ function walk(dir, out = []) {
 }
 
 const files = walk(SKILLS);
+// A tree with no SKILL.md audited nothing, so "0 skills clean" would be a false pass (exit 2 = invalid input).
+if (files.length === 0) {
+  console.error(`skill-audit: no SKILL.md found under ${SKILLS}`);
+  process.exit(2);
+}
 const findings = [];
 
 // License policy: the repository is MIT (root LICENSE). A skill must either
