@@ -1,0 +1,15 @@
+[
+  { "prompt": "Build a native-editable PPTX slide deck for a consulting pitch", "expect": "ppt-master" },
+  { "prompt": "Review this UI screen for accessibility and visual hierarchy", "expect": "design-master" },
+  { "prompt": "Design a conference poster and a data infographic", "expect": "visual-artist" },
+  { "prompt": "Write a long-form technical blog post and edit it for publication", "expect": "writer-master" },
+  { "prompt": "Debug why the Node tests fail intermittently", "expect": "debugging-master" },
+  { "prompt": "Harden this repository against prompt injection in AGENTS.md", "expect": "security-master" },
+  { "prompt": "Add tracing and metrics to the service", "expect": "observability-master" },
+  { "prompt": "Optimize a slow SQL query and reduce p95 latency", "expect": "performance-master" },
+  { "prompt": "Create a Word document report with proper styles", "expect": "document-master" },
+  { "prompt": "Build an Excel workbook with formulas and charts", "expect": "office-master" },
+  { "prompt": "Review this pull request for code quality and correctness", "expect": "coding-master" },
+  { "prompt": "Design a REST API contract with pagination", "expect": "api-design" },
+  { "prompt": "Which skill should I use for a task I do not understand?", "expect": "skill-router" }
+]
