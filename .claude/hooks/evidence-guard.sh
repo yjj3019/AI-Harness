@@ -85,6 +85,8 @@ check_write_path() { # check_write_path <raw path>
   local raw=$1 norm real
   [ -n "$raw" ] || block "missing file path in the tool input"
   norm=$(strip_win32_tails "$(norm_path "$raw")")
+  # An NTFS alternate data stream suffix (`settings.json::$DATA`) names the same file on Windows.
+  case "$norm" in *::*) norm=${norm%%::*} ;; esac
   [[ $norm =~ $re_signing_key ]] && block "the attestation signing key is for the orchestrator only"
   [[ $norm =~ $re_short_names ]] && block "an 8.3 short name may alias a protected directory; use the long name"
   [[ $norm =~ $re_evidence_component ]] && block "only the orchestrator records evidence"
@@ -115,12 +117,15 @@ check_command() { # check_command <command text> (Bash and PowerShell)
   # read as slashes, and the path may carry any prefix (absolute, ../, $CLAUDE_PROJECT_DIR/ ...), so the match is
   # not anchored to the start of a word.
   local cmd_n=${cmd//\\//}
+  # `.claude/./hooks` and `.claude//hooks` name the same directory: collapse those separators before matching.
+  while [[ $cmd_n == *'/./'* ]]; do cmd_n=${cmd_n//\/.\///}; done
+  while [[ $cmd_n == *'//'* ]]; do cmd_n=${cmd_n//\/\///}; done
   local re_cmd_trust='(\.claude/(workflows|hooks)(/|[[:space:]"'"'"';&|)]|$)|\.claude/(settings[^[:space:]/]*\.json|required-test-command\.json|attestation-public-key\.pem)|\.codex/(hooks(/|[[:space:]"'"'"';&|)]|$)|hooks\.json|config\.toml)|\.github/(workflows(/|[[:space:]"'"'"';&|)]|$)|required-phases\.json|CODEOWNERS)|(^|[^A-Za-z0-9_.-])CODEOWNERS|docs/attestations(/|[[:space:]"'"'"';&|)]|$)|tests/run-all\.sh|scripts/(phase-definition|context-contract|tree-exclude-check|merge-guard|verify-attestation-inventory|test-summary-gate|secret-scan|source-adoption-check)\.js)'
   # Write verbs: in-place editors, file commands of sh, cmd and PowerShell (cmdlets, their aliases and the .NET file API).
-  local re_cmd_write='(sed|perl|ruby)([[:space:]]+-[^[:space:]]+)*[[:space:]]+-[a-zA-Z]*i|--in-place|g?awk[[:space:]][^|;&]*-i[[:space:]]*inplace|(^|[[:space:];&|(])(tee|cp|mv|rm|install|truncate|ln|patch|chmod|chown|dd|sponge|touch|unlink|rsync|curl|wget|ed|ex|vi|vim|nvim|nano|emacs|del|erase|ren|rename|move|copy|xcopy|robocopy|mklink|icacls|attrib|takeown|rd|rmdir|sc|ac|ni|ri|mi|cpi|rni|clc)[[:space:]]|git[[:space:]]+(apply|checkout|restore|reset|stash|rm|mv|clean|update-index)|find[[:space:]].*-delete|(Set|Add|Out|New|Remove|Move|Copy|Rename|Clear)-(Content|Item|File|ItemProperty|Acl)|Tee-Object|Export-(Csv|Clixml)|Start-Transcript|Expand-Archive|(Write|Append)All(Text|Lines|Bytes)|StreamWriter|[]]::(Delete|Move|Copy|Create|Replace|Open|OpenWrite)[(]'
+  local re_cmd_write='([^[:space:];&|]*/)?(sed|perl|ruby)([[:space:]]+-[^[:space:]]+)*[[:space:]]+-[a-zA-Z]*i|--in-place|g?awk[[:space:]][^|;&]*-i[[:space:]]*inplace|(^|[[:space:];&|(])([^[:space:];&|]*/)?(tee|cp|mv|rm|install|truncate|ln|patch|chmod|chown|dd|sponge|touch|unlink|rsync|curl|wget|ed|ex|vi|vim|nvim|nano|emacs|del|erase|ren|rename|move|copy|xcopy|robocopy|mklink|icacls|attrib|takeown|rd|rmdir|sc|ac|ni|ri|mi|cpi|rni|clc)[[:space:]]|git[[:space:]]+(apply|checkout|restore|reset|stash|rm|mv|clean|update-index)|find[[:space:]].*-delete|(Set|Add|Out|New|Remove|Move|Copy|Rename|Clear)-(Content|Item|File|ItemProperty|Acl)|Tee-Object|Export-(Csv|Clixml)|Start-Transcript|Expand-Archive|(Write|Append)All(Text|Lines|Bytes)|StreamWriter|[]]::(Delete|Move|Copy|Create|Replace|Open|OpenWrite)[(]'
   # Program-on-the-command-line options only: `bash -c`, `python -c`, `node -e/-p`, `perl/ruby -e`, `php -r`, `pwsh -Command`.
   # `bash -e script` and `node -r module script` run a file and are not matched.
-  local re_cmd_inline='(^|[[:space:];&|(])((python[0-9.]*|py|bash|sh|zsh|dash|ksh)(.exe)?([[:space:]]+-[^[:space:]]+)*[[:space:]]+-[a-zA-Z]*c|(node|deno|bun)(.exe)?([[:space:]]+-[^[:space:]]+)*[[:space:]]+-{1,2}(e|p|pe|eval|print)|(ruby|perl)(.exe)?([[:space:]]+-[^[:space:]]+)*[[:space:]]+-([a-ln-zA-LN-Z][a-zA-Z]*)?e|deno(.exe)?[[:space:]]+eval|php(.exe)?([[:space:]]+-[^[:space:]]+)*[[:space:]]+-r|(pwsh|powershell)(.exe)?([[:space:]]+-[^[:space:]]+)*[[:space:]]+-(c(o(m(m(a(n(d)?)?)?)?)?)?|e(n(c(o(d(e(d(c(o(m(m(a(n(d)?)?)?)?)?)?)?)?)?)?)?)?)?|ec))([[:space:]]|$)'
+  local re_cmd_inline='(^|[[:space:];&|(])([^[:space:];&|]*/)?((python[0-9.]*|py|bash|sh|zsh|dash|ksh)(.exe)?([[:space:]]+-[^[:space:]]+)*[[:space:]]+-[a-zA-Z]*c|(node|deno|bun)(.exe)?([[:space:]]+-[^[:space:]]+)*[[:space:]]+-{1,2}(e|p|pe|eval|print)|(ruby|perl)(.exe)?([[:space:]]+-[^[:space:]]+)*[[:space:]]+-([a-ln-zA-LN-Z][a-zA-Z]*)?e|deno(.exe)?[[:space:]]+eval|php(.exe)?([[:space:]]+-[^[:space:]]+)*[[:space:]]+-r|(pwsh|powershell)(.exe)?([[:space:]]+-[^[:space:]]+)*[[:space:]]+-(c(o(m(m(a(n(d)?)?)?)?)?)?|e(n(c(o(d(e(d(c(o(m(m(a(n(d)?)?)?)?)?)?)?)?)?)?)?)?)?|ec))([[:space:]]|$)'
   # Redirects: drop the harmless ones (to /dev/null, and fd duplication such as 2>&1), then any ">" left is a write,
   # including 1>, &> and >>.
   local cmd_w=$cmd_n
@@ -130,6 +135,12 @@ check_command() { # check_command <command text> (Bash and PowerShell)
   local re_cmd_redirect='[>]'
   if [[ $cmd_n =~ $re_cmd_trust ]] && { [[ $cmd_n =~ $re_cmd_write ]] || [[ $cmd_w =~ $re_cmd_redirect ]] || [[ $cmd_n =~ $re_cmd_inline ]]; }; then
     block "a command that writes the gate's trust set (hooks, settings, command pin, run-all.sh, CI) is for the orchestrator only"
+  fi
+  # `cd .claude && cp x hooks/evil.sh` writes a trust-set file through a path this reader cannot resolve (no cwd
+  # tracking). Entering a protected directory together with a write verb is refused; reading stays allowed.
+  local re_cmd_cd='(^|[[:space:];&|(])(cd|pushd)([[:space:]]+-[^[:space:]]+)*[[:space:]]+[^;&|]*(\.claude|\.codex|\.github|\.phase-)'
+  if [[ $cmd_n =~ $re_cmd_cd ]] && { [[ $cmd_n =~ $re_cmd_write ]] || [[ $cmd_w =~ $re_cmd_redirect ]] || [[ $cmd_n =~ $re_cmd_inline ]]; }; then
+    block "a command that enters a protected directory and writes is for the orchestrator only"
   fi
   # 8.3 short names of protected directories and files in command text (HEAD~1 and similar stay allowed).
   local re_cmd_short='(claude|codex|github|workfl|settin|requir|contex|verify|merge-)[a-z0-9_-]*~[0-9]'
@@ -160,10 +171,13 @@ case "$tool" in
     check_command "$cmd"
     ;;
   mcp__*)
-    # Unknown MCP tools may write files. Without parsing each schema, refuse any that mention the
-    # evidence directory or its alias anywhere in their input.
-    re_mcp='\.phase-|phase-~[0-9]'
-    [[ $input =~ $re_mcp ]] && block "MCP tool input must not touch .phase-evidence/"
+    # Unknown MCP tools may write files. Without parsing each schema, refuse any that name the evidence directory
+    # or the gate's trust set. The raw JSON is checked first, then every string value after jq unescaping, so
+    # `.phase\u002devidence` and `.claude\\/hooks` cannot slip past a raw substring test.
+    re_mcp='\.phase-|phase-~[0-9]|\.claude/(workflows|hooks|settings)|\.claude/required-test-command|\.codex/(hooks|hooks\.json|config\.toml)|\.github/(workflows|required-phases)|docs/attestations|tests/run-all\.sh|CODEOWNERS'
+    [[ $input =~ $re_mcp ]] && block "MCP tool input must not touch .phase-evidence/ or the gate's trust set"
+    mcp_text=$(printf '%s' "$input" | jq -r '[.. | strings] | join("\u0000")' 2>/dev/null) || block "invalid MCP tool input"
+    [[ ${mcp_text//\\//} =~ $re_mcp ]] && block "MCP tool input must not touch .phase-evidence/ or the gate's trust set"
     ;;
 esac
 

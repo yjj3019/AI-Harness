@@ -26,11 +26,46 @@ deny() {
 # No expansion, aliases/functions, heredocs or path resolution. Command substitutions and the script of
 # `sh -c` / `eval` are scanned as commands of their own (see collect_substitutions); variables, aliases and
 # xargs can still evade this guard (or cause false positives); host permissions are required.
+resolved_path=''
+resolve_dots() { # resolve_dots <path>; sets resolved_path (lexical only: no symlinks, no filesystem access)
+  local p=$1 seg joined='' rooted=0 drive='' first=1
+  local -a segs=() parts=()
+  resolved_path=$p
+  case "$p" in */*) ;; *) return 0 ;; esac
+  case "$p" in /*) rooted=1 ;; esac
+  IFS=/ read -r -a segs <<<"$p"
+  for seg in "${segs[@]}"; do
+    # A leading drive letter is a prefix, not a path component: `C:/Users/..` is `C:/`, not `/C:/`.
+    if [ "$first" -eq 1 ]; then
+      first=0
+      case "$seg" in [A-Za-z]:) drive=$seg; continue ;; esac
+    fi
+    case "$seg" in
+      ''|.) continue ;;
+      ..)
+        # A relative path cannot climb above its start: keep a leading `..` instead of dropping it.
+        if [ "${#parts[@]}" -gt 0 ] && [ "${parts[$((${#parts[@]} - 1))]}" != '..' ]; then
+          parts=("${parts[@]:0:$((${#parts[@]} - 1))}")
+        elif [ "$rooted" -eq 0 ]; then parts+=('..')
+        fi ;;
+      *) parts+=("$seg") ;;
+    esac
+  done
+  if [ "${#parts[@]}" -gt 0 ]; then
+    for seg in "${parts[@]}"; do joined+="/$seg"; done
+  fi
+  if [ "$rooted" -eq 1 ]; then resolved_path=${joined:-/}
+  elif [ -n "$drive" ]; then resolved_path=$drive${joined}
+  else resolved_path=${joined#/}
+  fi
+}
 protected_rm_target() {
   local target=$1
   # Normalize drive-root separators for the lexical matcher, then check the protected roots.
   target=${target//\\//}
   while [[ "$target" != / && "$target" == */ ]]; do target=${target%/}; done
+  # Resolve interior `.` and `..` segments first: `rm -rf /tmp/..` and `rm -rf /home/u/../..` name `/`.
+  resolve_dots "$target"; target=$resolved_path
   # A leading ./ or ../ aliases the same entries: `rm -rf ./*` and `rm -rf ../*`
   # must hit the `*` branch that bare `*` hits.
   while [[ "$target" == ./* || "$target" == ../* ]]; do
@@ -208,7 +243,23 @@ check_find() { # check_find <index of the find word>
       -delete) has_delete=1 ;;
       -exec|-execdir|-ok|-okdir)
         base=${words[$((j + 1))]:-}; base=${base##*/}
-        case "$base" in rm|rmdir|shred|unlink) has_delete=1 ;; esac ;;
+        case "$base" in rm|rmdir|shred|unlink) has_delete=1 ;; esac
+        # The command after -exec is a command of its own: `find . -exec sh -c 'rm -rf /' \;` hides the
+        # rm inside a script, so that command is scanned like any other simple command.
+        if [ "${find_exec_depth:-0}" -ge 4 ]; then deny "find -exec nested deeper than this check can read"; fi
+        find_exec_depth=$((${find_exec_depth:-0} + 1))
+        local -a exec_words=() find_words=("${words[@]}")
+        local k=$((j + 1))
+        while [ "$k" -lt "${#words[@]}" ]; do
+          case "${words[$k]}" in ';'|'+'|'\\;') break ;; esac
+          exec_words+=("${words[$k]}"); k=$((k + 1))
+        done
+        if [ "${#exec_words[@]}" -gt 0 ]; then
+          words=("${exec_words[@]}")
+          check_simple_command
+          words=("${find_words[@]}")
+        fi
+        find_exec_depth=$((find_exec_depth - 1)) ;;
       -name|-iname|-path|-ipath|-wholename|-iwholename|-regex|-iregex|-newer*|-mtime|-mmin|-ctime|-cmin|-atime|-amin|-size|-user|-group|-perm|-empty|-lname|-samefile|-inum) has_filter=1 ;;
     esac
     j=$((j + 1))
@@ -294,13 +345,20 @@ check_simple_command() {
       push_option=1
       for ((i=i + 1; i<${#words[@]}; i++)); do
         word=${words[$i]}
+        if [ "$push_option" -eq 2 ]; then
+          # After `--` every remaining word is a refspec, and `git push origin -- +main` still forces.
+          if [[ "$word" == +* ]]; then deny "git force push refspec"; fi
+          continue
+        fi
         case "$word" in
-          --) push_option=0; continue ;;
+          --) push_option=2; continue ;;
           --force|-f) deny "git force push" ;;
           --force-with-lease*) continue ;;
           --*)
-            # `--mirr` is accepted by git as `--mirror`. (An abbreviated `--forc` is ambiguous and git rejects it.)
+            # `--mirr` / `--dele` are accepted by git as `--mirror` / `--delete`.
+            # (An abbreviated `--forc` is ambiguous and git rejects it.)
             if opt_is "$word" --mirror 3; then deny "git push --mirror (overwrites and deletes remote refs)"; fi
+            if opt_is "$word" --delete 3; then deny "git push --delete (deletes remote refs)"; fi
             continue ;;
           -*) [[ "$word" == *f* || "$word" == *F* ]] && deny "git force push" ;;
           *)
@@ -333,10 +391,44 @@ check_simple_command() {
   if [[ "$name" == rm && "$recursive" -eq 1 && "$broad" -eq 1 ]]; then deny "recursive rm on a broad target"; fi
   if [[ "$name" == chmod && "$recursive" -eq 1 && "$mode" =~ ^0?777$ ]]; then deny "recursive chmod 777"; fi
 }
+# bash decodes ANSI-C quoting ($'...') before word splitting, so $'/' and $'\x2f' are the path `/`. Decode the
+# escapes into the current word; without this, `rm -rf $'/'` reached the rm check as the literal `$/`.
+ansi_append() { # ansi_append <raw text between $' and '>; appends the decoded characters to `word`
+  local raw=$1 i=0 c n hex oct val ch
+  while [ "$i" -lt "${#raw}" ]; do
+    c=${raw:$i:1}; i=$((i + 1))
+    if [ "$c" != '\' ]; then word+=$c; continue; fi
+    n=${raw:$i:1}; i=$((i + 1))
+    case "$n" in
+      '') word+='\' ;;
+      n) word+=$'\n' ;;
+      t) word+=$'\t' ;;
+      r) word+=$'\r' ;;
+      a) word+=$'\a' ;;
+      b) word+=$'\b' ;;
+      e|E) word+=$'\033' ;;
+      f) word+=$'\f' ;;
+      v) word+=$'\v' ;;
+      \\|\'|\"|\?) word+=$n ;;
+      x)
+        hex=${raw:$i:2}
+        if [[ "$hex" =~ ^[0-9A-Fa-f]{1,2}$ ]]; then
+          printf -v val '%d' "0x$hex"
+          printf -v ch '\\%03o' "$val"; printf -v ch "$ch"; word+=$ch; i=$((i + ${#hex}))
+        else word+='\x'; fi ;;
+      [0-7])
+        oct=$n
+        while [ "${#oct}" -lt 3 ] && [[ "${raw:$i:1}" =~ [0-7] ]]; do oct+=${raw:$i:1}; i=$((i + 1)); done
+        printf -v val '%d' "0$oct"
+        printf -v ch '\\%03o' "$val"; printf -v ch "$ch"; word+=$ch ;;
+      *) word+=$n ;;
+    esac
+  done
+}
 # Split one command text into simple commands and check each. `words` is shared with the checks above.
 words=()
 scan_command() { # scan_command <text>
-  local text=$1 word='' quote='' escaped=0 active=0 pos char next
+  local text=$1 word='' quote='' escaped=0 active=0 pos char next ansi_raw=''
   words=()
   for ((pos=0; pos<${#text}; pos++)); do
     char=${text:pos:1}
@@ -348,6 +440,12 @@ scan_command() { # scan_command <text>
         escaped=1; active=1; continue
       fi
       word+='\'; active=1; continue
+    fi
+    if [[ "$quote" == ansi ]]; then
+      # Inside $'...' a backslash escapes the next character, including the closing quote.
+      if [[ "$char" == '\' ]]; then ansi_raw+=$char; next=${text:pos+1:1}; ansi_raw+=$next; pos=$((pos + 1)); continue; fi
+      if [[ "$char" == "'" ]]; then ansi_append "$ansi_raw"; ansi_raw=''; quote=''; active=1; continue; fi
+      ansi_raw+=$char; continue
     fi
     if [[ "$quote" == "'" ]]; then
       if [[ "$char" == "'" ]]; then quote=''; else word+=$char; fi
@@ -367,7 +465,12 @@ scan_command() { # scan_command <text>
       continue
     fi
     case "$char" in
-      "'"|'"') quote=$char; active=1 ;;
+      "'")
+        # `$'...'` is ANSI-C quoting, not a literal dollar before a single-quoted string.
+        if [[ "$quote" == '' && "$word" == *'$' ]]; then
+          word=${word%'$'}; quote=ansi; ansi_raw=''; active=1
+        else quote=$char; active=1; fi ;;
+      '"') quote=$char; active=1 ;;
       ' '|$'\t'|$'\r')
         if [ "$active" -eq 1 ]; then words+=("$word"); word=''; active=0; fi ;;
       ';'|'&'|'|'|'('|')'|'`'|$'\n')
@@ -376,6 +479,7 @@ scan_command() { # scan_command <text>
       *) word+=$char; active=1 ;;
     esac
   done
+  if [[ "$quote" == ansi ]]; then ansi_append "$ansi_raw"; fi   # unterminated: read the rest as the word
   if [ "$active" -eq 1 ]; then words+=("$word"); fi
   check_simple_command
   words=()
@@ -530,12 +634,14 @@ if [ "${#subst_bodies[@]}" -gt 64 ]; then deny "more nested commands than this c
 # cannot turn a deny into an allow.
 re_push_force='git[[:space:]]+push([[:space:]]+[^;&|]*)?[[:space:]](--force|-[a-zA-Z]*f[a-zA-Z]*)([[:space:]]|$)'
 re_reset_hard='git[[:space:]]+(-[^[:space:]]+[[:space:]]+([^-[:space:]][^[:space:]]*[[:space:]]+)?)*reset[[:space:]]+(.*[[:space:]])?--h(a(r(d)?)?)?([[:space:];&|)"'"'"']|$)'
-re_curl_sh='(curl|wget)[^|;]*\|[&]?[[:space:]]*((sudo|env)([[:space:]]+-[^[:space:]]+([[:space:]]+[^-[:space:]][^[:space:]]*)?)*[[:space:]]+)?(ba|z|da|k|fi)?sh([[:space:]]|$|[;&)])'
+# A path-prefixed shell or interpreter (`/bin/sh`, `/usr/bin/python3`, `sh.exe`) is the same command: the
+# leading directory must not hide it. The wrapper (sudo/env) may be path-prefixed too.
+re_curl_sh='(curl|wget)[^|;]*\|[&]?[[:space:]]*(([^[:space:];&|]*/)?(sudo|env)([[:space:]]+-[^[:space:]]+([[:space:]]+[^-[:space:]][^[:space:]]*)?)*[[:space:]]+)?([^[:space:];&|]*/)?(ba|z|da|k|fi)?sh(\.exe)?([[:space:]]|$|[;&)])'
 # A download piped into an interpreter that reads its program from standard input (`curl ... | python3`,
 # `... | python3 -`). With a program of its own (`| python3 -m json.tool`) the download is data and stays allowed.
-re_curl_interp='(curl|wget)[^|;]*\|[&]?[[:space:]]*((sudo|env)([[:space:]]+-[^[:space:]]+([[:space:]]+[^-[:space:]][^[:space:]]*)?)*[[:space:]]+)?(python[0-9.]*|perl|ruby|node|php|pwsh|powershell)([[:blank:]]+-)?[[:blank:]]*($|[;&|)'$'\n\r'']|[0-9]*>)'
+re_curl_interp='(curl|wget)[^|;]*\|[&]?[[:space:]]*(([^[:space:];&|]*/)?(sudo|env)([[:space:]]+-[^[:space:]]+([[:space:]]+[^-[:space:]][^[:space:]]*)?)*[[:space:]]+)?([^[:space:];&|]*/)?(python[0-9.]*|py|perl|ruby|node|php|pwsh|powershell)(\.exe)?([[:blank:]]+-)?[[:blank:]]*($|[;&|)'$'\n\r'']|[0-9]*>)'
 # The same download run through a substitution: `bash <(curl ...)`, `sh -c "$(curl ...)"`, `eval "$(wget ...)"`.
-re_sh_subst='(^|[[:space:];&|(])((ba|z|da|k)?sh|source|eval|\.)[[:space:]]+(-[a-zA-Z]+[[:space:]]+)*["'"'"']?(<\(|\$\()[[:space:]]*(curl|wget)[[:space:]]'
+re_sh_subst='(^|[[:space:];&|(])([^[:space:];&|]*/)?((ba|z|da|k)?sh|source|eval|\.)[[:space:]]+(-[a-zA-Z]+[[:space:]]+)*["'"'"']?(<\(|\$\()[[:space:]]*(curl|wget)[[:space:]]'
 re_disk='(^|[;&|])[[:space:]]*(sudo[[:space:]]+)?(shred[[:space:]]|mkfs[.a-z0-9]*|dd[[:space:]]+[^;&|]*of=/dev/(sd|hd|vd|xvd|nvme|mmcblk|loop|md|dm-|mapper|sr))'
 # git push --force / -f (--force-with-lease is allowed)
 if [[ $cmd =~ $re_push_force ]]; then deny "git force push"; fi
