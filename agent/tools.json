@@ -1,0 +1,56 @@
+{
+  "schema": 1,
+  "reviewed_at": "2026-12-09",
+  "tools": [
+    {
+      "id": "filesystem.read",
+      "class": "read",
+      "risk": "low",
+      "requires_approval": false,
+      "evidence": "none",
+      "notes": "Host file read. Reading informs; it never proves completion."
+    },
+    {
+      "id": "filesystem.write",
+      "class": "write",
+      "risk": "medium",
+      "requires_approval": false,
+      "evidence": "required",
+      "notes": "A write is a claim until a diff or hash shows the new bytes. Protected paths stay blocked by the hooks."
+    },
+    {
+      "id": "shell.exec",
+      "class": "exec",
+      "risk": "high",
+      "requires_approval": true,
+      "evidence": "required",
+      "notes": "Arbitrary command execution. Requires explicit human approval and a captured log; exit 0 alone is not a pass."
+    },
+    {
+      "id": "network.fetch",
+      "class": "network",
+      "risk": "medium",
+      "requires_approval": true,
+      "evidence": "required",
+      "notes": "External egress is an external effect: approval first, then record what was fetched and when."
+    },
+    {
+      "id": "agent.delegate",
+      "class": "delegate",
+      "risk": "medium",
+      "requires_approval": false,
+      "evidence": "none",
+      "notes": "Subagent dispatch. The child's report is testimony, not evidence; gate records stay with the runner."
+    },
+    {
+      "id": "browser.automation",
+      "class": "read",
+      "risk": "medium",
+      "requires_approval": false,
+      "evidence": "required",
+      "connector": "playwright",
+      "tool_name_glob": "mcp__playwright__browser_*",
+      "notes": "All reviewed Playwright MCP tools, including the two network-observing ones (browser_network_requests, browser_console_messages). Renders are artifacts and measurements, not gate evidence (DECISIONS D4)."
+    }
+  ]
+}

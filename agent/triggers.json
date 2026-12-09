@@ -1,0 +1,59 @@
+{
+  "schema": 1,
+  "reviewed_at": "2026-12-09",
+  "budget": {
+    "max_actions_per_hour": 10,
+    "on_approval_required": "fail-closed-and-notify"
+  },
+  "channels": ["owner-conversation", "github-issue"],
+  "triggers": [
+    {
+      "id": "ci-failure",
+      "source": "github.workflow_run",
+      "filter": "conclusion == 'failure' and head_branch == 'main'",
+      "dedupe_key": "{repo}:{workflow}:{run_id}",
+      "cooldown_s": 900,
+      "max_actions_per_hour": 2,
+      "action": "dispatch:debugging-master",
+      "escalate": "human-after:2",
+      "requires_evidence": true,
+      "notes": "A red main is worth one investigation, not a stream of them: the same run never acts twice, and the second failure of a run escalates to the owner."
+    },
+    {
+      "id": "review-blocking-comment",
+      "source": "github.pull_request_review_comment",
+      "filter": "action == 'created' and body starts with '[BLOCKING]'",
+      "dedupe_key": "{pr_number}:{comment_id}",
+      "cooldown_s": 300,
+      "max_actions_per_hour": 4,
+      "action": "dispatch:coding-master",
+      "escalate": "human-after:3",
+      "requires_evidence": true,
+      "notes": "Only blocking review comments wake the agent. A nit stays quiet until a human asks."
+    },
+    {
+      "id": "security-alert",
+      "source": "github.code_scanning_alert",
+      "filter": "state == 'open' and severity in ('high', 'critical')",
+      "dedupe_key": "{alert_number}",
+      "cooldown_s": 1800,
+      "max_actions_per_hour": 2,
+      "action": "dispatch:security-master",
+      "escalate": "human-immediately",
+      "requires_evidence": true,
+      "notes": "Security findings are never auto-remediated silently: the agent triages with evidence and the owner decides."
+    },
+    {
+      "id": "phase-gate-stopped",
+      "source": "harness.phase_gate",
+      "filter": "event == 'verify_fail' and attempts >= 3",
+      "dedupe_key": "{phase}:{epoch}",
+      "cooldown_s": 3600,
+      "max_actions_per_hour": 1,
+      "action": "notify:owner-conversation",
+      "escalate": "human-immediately",
+      "requires_evidence": false,
+      "notes": "The three-attempt rule already stops the loop; this only makes the stop visible. It records no evidence and takes no action."
+    }
+  ]
+}

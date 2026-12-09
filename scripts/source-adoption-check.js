@@ -9,7 +9,7 @@ const LIVE_TIMEOUT_MS = 15000;
 const LICENSES = new Set(['MIT', 'Apache-2.0', 'CUSTOM-ATTRIBUTION', 'UNVERIFIED']);
 const METHODS = new Set(['ideas-only', 'fresh-implementation', 'reference-only']);
 const KEYS = ['id', 'source_url', 'license_url', 'license_commit', 'license_sha256', 'license_label', 'verified_spdx', 'checked_at', 'method', 'copied_files', 'credit_url', 'concept'];
-const CODE_DIRS = ['scripts', 'tests', '.claude', '.codex', '.agents', 'skills', 'toolbroker', 'dashboard'];
+const CODE_DIRS = ['scripts', 'tests', '.claude', '.codex', '.agents', 'skills', 'toolbroker', 'dashboard', 'agent'];
 // 테스트 픽스처 전용 허용 참조: 실재하지 않는 가짜 저장소 경로이며 기존 네거티브 테스트에서만
 // 참조 문자열로 쓰인다. 미등록 탐지 테스트용 URL은 테스트 파일에서 동적 조합해 리터럴로 존재하지 않는다.
 const FIXTURE_REFS = new Set(['github.com/a/b', 'github.com/unrelated/thing']);

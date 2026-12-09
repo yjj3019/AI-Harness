@@ -33,7 +33,7 @@ for file in tests/*.test.js; do
   [ -f "$file" ] && test_files+=("$file")
 done
 count=${#test_files[@]}
-# The committed inventory is 52 files; the floor only guards against removals, so adding a suite raises the count without touching the floor.
+# The committed inventory is 54 files; the floor only guards against removals, so adding a suite raises the count without touching the floor.
 # The override exists only for the fixture tests of this script (tests/test-inventory.test.js).
 floor=${HARNESS_MIN_TEST_FILES:-48}
 echo "test files: $count (floor $floor)"
@@ -68,10 +68,12 @@ phase package-lint node scripts/package-lint.js
 phase design-channel node scripts/design-channel-check.js code scripts
 phase eval-set node scripts/eval-set-check.js
 phase evidence-redact node scripts/evidence-redact.js docs/HANDOFF.md docs/HANDOFF-history-2026-11-20.md docs/compound-log.md docs/compound-log.archive.md docs/compound-log-active.md
+phase agent-capability node scripts/agent-capability-check.js all --strict
+phase capability-simulate node scripts/capability-simulate.js --quiet
 phase hooks bash tests/hooks.test.sh
 wait
 fails=0
-for l in skill-audit secret-scan tree-exclude handoff-lint agents-lint package-lint design-channel eval-set evidence-redact hooks; do
+for l in skill-audit secret-scan tree-exclude handoff-lint agents-lint package-lint design-channel eval-set evidence-redact agent-capability capability-simulate hooks; do
   echo "== $l =="
   cat "$tmp_dir/out.$l"
   s=$(cat "$tmp_dir/st.$l" 2>/dev/null || echo 2)

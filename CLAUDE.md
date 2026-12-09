@@ -63,6 +63,10 @@ Refer to these detailed documents in `docs/` rather than bloating this top-level
 - Card handoff: `skills/card-handoff/SKILL.md`
 - Event boundary: `skills/event-boundary/SKILL.md`
 - Recipe + Skill: `skills/recipe-skill/SKILL.md`
+- Proactive loop (event-driven triggers, quiet by default): `skills/proactive-loop/SKILL.md`, declaration `agent/triggers.json`, check `scripts/agent-capability-check.js`
+- MCP connectors (declared, pinned, least-tools): `skills/mcp-connectors/SKILL.md`, declaration `agent/connectors.json`
+- Agent capability layer and its boundaries: `docs/proactive-agent-2026-12-09.md`
+- Unverified-item analysis and 5x10 simulation: `docs/unverified-analysis-2026-12-09.md`, `scripts/capability-simulate.js`, decision rules `scripts/agent-capability-decide.js`
 
 - Skill catalog generator: `scripts/skill-catalog/generate.js`
 - Static dashboard: `dashboard/index.html`

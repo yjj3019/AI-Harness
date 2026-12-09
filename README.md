@@ -126,6 +126,23 @@ PDFMathTranslate 분석을 바탕으로 [문서 변환 계약](docs/document-job
 
 검사기는 JSON 선언의 일관성만 확인합니다. 번역 엔진·실행기·권한 강제·실제 PDF/해시/시각 품질 검증은 포함하지 않습니다. 설치·유료 호출·PDF 업로드는 자동 실행하지 않습니다.
 
+## 능동형 에이전트 능력 계층
+
+도구·커넥터·트리거를 선언으로 고정하고, 선언이 어긋나면 실행 전에 멈춥니다.
+
+```sh
+node scripts/agent-capability-check.js          # 위반 시 exit 1, 입력 오류 시 2
+node scripts/agent-capability-check.js report   # 준비도 PASS/GAP 보고서
+```
+
+- `agent/connectors.json` — MCP/커넥터 등록부(정확한 버전 핀, 검증된 SPDX, `trust`/`approval`, 허용 도구, `secret_env` 이름만)
+- `agent/tools.json` — 도구 레지스트리(위험 등급, 승인 필요 여부, 증거 요구, 커넥터 결속)
+- `agent/triggers.json` — 능동형 트리거(이벤트 필터, dedupe 키, cooldown, 시간당 예산, 승인 실패 시 폐쇄)
+- 스킬: [proactive-loop](skills/proactive-loop/SKILL.md), [mcp-connectors](skills/mcp-connectors/SKILL.md)
+- 배경: [능동형 에이전트 능력 계층](docs/proactive-agent-2026-12-09.md)
+
+검사기는 선언의 정적 일관성만 봅니다. 실제 MCP 연결·인증·네트워크 격리·승인 집행은 보증하지 않습니다.
+
 ## 디렉토리 구조
 
 ```
@@ -135,6 +152,7 @@ AI-Harness/
 ├── README.md                          # 이 파일 (한글, 기본)
 ├── README.en.md                       # 영문 버전
 ├── skills/                            # 포터블 Agent Skills (SKILL.md)
+├── agent/                             # 능력 계층 선언 (connectors·tools·triggers)
 ├── docs/
 │   ├── architecture-spec.md            # 전체 종합 명세
 │   ├── external-patterns.md            # 외부 저장소에서 추출한 보편 패턴

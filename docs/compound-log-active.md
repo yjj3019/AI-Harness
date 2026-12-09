@@ -26,6 +26,7 @@ Each bullet ends with the source entry date. Static/fixture evidence is never li
 - Bind CI evidence to one workflow run attempt; check effective rulesets, not just classic protection. [2026-11-18]
 - Resolve check provenance to the reviewed workflow and head; reject missing or ambiguous provenance. [2026-11-17]
 - Prepare a clean checkout of the exact merge candidate; compare raw bytes to Git blobs. [2026-11-21]
+- Confirm the host emits the verify read signal and can run the pinned test command (bash, node, jq) before starting a re-attestation; otherwise report blocked. [2026-12-09]
 
 ## Hooks & guardrails
 - Treat hooks as guardrails, not proof of review, comprehension or isolation. [2026-10-30]
@@ -60,6 +61,19 @@ Each bullet ends with the source entry date. Static/fixture evidence is never li
 - Verify licenses from LICENSE text or API spdx_id, never from README or frontmatter claims. [2026-11-14]
 - Adopt only facts from direct README reads; label opinions; no third-party execution. [2026-11-11]
 - Pin license links to a commit SHA and record the LICENSE sha256; compare with `source-adoption-check.js --verify-live` (opt-in network check). [2026-11-22]
+- Source-available is not open source: a BSD-3 text plus a branding or user-count restriction stays outside the SPDX allowlist, so it is ideas-only. [2026-12-09]
+- Register only a verified SPDX id; a manifest that names an unverified license must fail closed, not warn. [2026-12-09]
+
+## Capability declarations
+- A capability manifest is not an approval: tools, connectors and triggers are declarations, and the host plus a human still decide. [2026-12-09]
+- An event filter that accepts everything is an always-on agent; reject pass-through triggers, missing dedupe keys and budget overruns structurally. [2026-12-09]
+- A background run must not be able to approve itself; fail closed, notify, and stop. [2026-12-09]
+- Check connector-to-tool mapping in both directions: an allowlisted tool with no registry entry is shadow permission, and a registry entry the connector never allowed is a claim without a source. [2026-12-09]
+- A declaration check cannot catch a wider interpretation: exercise the decision path too (a glob wider than the allowlist, a notify short-circuited into escalate). [2026-12-09]
+- Static simulation rounds verify wiring, not behavior; label them as static or the report becomes a false claim. [2026-12-09]
+- Take thresholds from the measured value, not an estimate; guesses produced two false failures. [2026-12-09]
+- Byte equality between host hook copies fails when hosts differ by design; compare shared decision surfaces instead. [2026-12-09]
+- Branch order changes meaning: handling escalate before the action type dropped the notify channel. [2026-12-09]
 
 ## Evaluation & fixtures
 - Synchronize fixture tests on events, not sleeps; count provider calls and verify rollbacks. [2026-10-30]
@@ -81,4 +95,4 @@ Each bullet ends with the source entry date. Static/fixture evidence is never li
 - Probe guards with real payloads before trusting a review: globs, trailing dots, `.js`-less gate calls and `git -C ... reset --hard` all slipped past guards that their tests covered only in the plain spelling. [2026-11-22]
 - A frozen count is not a frozen set, and exit code 0 is not a test run: freeze exact patterns and check executed/skipped counts. [2026-11-22]
 
-Entries covered: 2026-10-23 .. 2026-11-22
+Entries covered: 2026-10-23 .. 2026-12-09

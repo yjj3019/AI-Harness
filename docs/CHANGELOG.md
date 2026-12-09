@@ -4,6 +4,31 @@
 
 3.0.0 뒤에 병합된 변경(PR #71~#82)은 아직 버전 번호와 태그가 없어 PR 번호와 병합 커밋 날짜로 적는다. 태그는 `v1.9.0`과 `v3.0.0`이 있고, `v3.0.0`은 2026-12-01에 PR #69 병합 커밋에 나중에 붙였다(아래 3.0.0 항목의 "태그 없음"은 작성 당시 기록이다). 항목 본문은 작성 당시 기록 그대로다.
 
+## 능동형 에이전트 능력 계층 (2026-12-09, 브랜치 `feat/proactive-agent-20261209`)
+
+실행·증거 계층과 별도로 "무엇을 할 수 있는가"를 선언으로 고정하고, 선언이 어긋나면 실행 전에 멈추는 검사를 추가했다. 네 저장소(`skill-myway` Apache-2.0, `open-webui` source-available, `dsh-tui` MIT, 이 저장소)를 소스 수준에서 다시 읽고 아이디어만 채택했다(복사 파일 0).
+
+- `agent/connectors.json`: 커넥터 등록부 — 정확한 버전 핀, 검증된 SPDX, `trust`/`approval`, 허용 도구, `secret_env` 이름만.
+- `agent/tools.json`: 도구 레지스트리 — 위험 등급, 승인 필요 여부, 증거 요구, 커넥터 결속.
+- `agent/triggers.json`: 능동형 트리거 — 이벤트 필터, dedupe 키, cooldown, 시간당 예산, 승인 실패 시 폐쇄.
+- `scripts/agent-capability-check.js`: 세 선언 교차 검사(위반 1, 입력 오류 2, `--strict`는 준비도 GAP도 1)와 준비도 9항목 보고서.
+- `scripts/agent-capability-decide.js`: 승인 지문, 필터 문법, dedupe, 예산, dispatch 순서를 실제로 판정한다.
+- `scripts/capability-simulate.js`: 5개 그룹 × 10라운드 정적 시뮬레이션.
+- 스킬 `skills/proactive-loop/`, `skills/mcp-connectors/`; 배경 `docs/proactive-agent-2026-12-09.md`, `docs/unverified-analysis-2026-12-09.md`.
+- `docs/source-adoption-2026-11-14.json`: `playwright-mcp`(Apache-2.0, 커밋 `f183dad4`) 하나를 참조로 등록하고 `scripts/source-adoption-check.js`의 검사 디렉터리에 `agent`를 더했다.
+- 검증: `agent-capability` 10/10, `capability-decide` 13/13, 정적 게이트 통과(source-adoption 게이트는 manifest 인자를 준다). 전체 수트와 실제 MCP 연결·인증·네트워크 격리·승인 집행은 실행·검사하지 않았다.
+
+## 소스 10회 정밀 점검 (2026-12-09, 커밋 `a90f676`)
+
+전체 소스를 10회 반복 분석해 재현된 결함만 고쳤다.
+
+- `block-destructive.sh`(두 호스트): ANSI-C 인용(`$'/'`) 해석, 내부 `.`/`..` 해석(드라이브 접두 유지), 경로 접두 셸(`/bin/sh`, `sh.exe`), `--` 뒤 refspec(`git push origin -- +main`), `git push --delete`, `find -exec` 검사.
+- `evidence-guard.sh`(두 호스트): 경로 접두 쓰기 명령(`/bin/cp`, `/usr/bin/python3 -c`), 보호 디렉터리로 `cd` 후 쓰기, 축약·점 구분자(`.claude//hooks`, `.claude/./hooks`), NTFS 스트림(`settings.json::$DATA`), jq 해제 후 MCP 신뢰 집합.
+- `test-summary-gate.js`: 최소치를 `total`이 아니라 `passed`로 계산하고 `skipped + todo`를 예산에 넣는다.
+- 검사기 fail-closed: `design-channel-check.js`, `eval-set-check.js`, `skill-audit.js`, `evidence-redact.js`, `skill-catalog/generate.js`가 알 수 없는 채널, 죽은 라벨, 깨진 매니페스트, 0개 스킬 트리, 일반 자격증명 규칙, BOM에서 멈춘다.
+- 수정하지 않은 항목은 `docs/source-audit-2026-12-09.md` 4절에 소유자 결정 대기로 남겼다.
+- 검증: 훅 병렬 프로브 62/62, 표적 node 테스트 63 통과/1 스킵/0 실패, 정적 게이트 9/9, 훅 사본 공유 정규식 5줄 동일. 전체 수트(938 훅 케이스)는 이 호스트에서 실행하지 않았다.
+
 ## 후속 정리 (브랜치 `fix/compound-cleanup-20261201`)
 
 - `tests/hooks.test.sh`: 역슬래시 3개 뒤 줄바꿈(허용·거부)과 따옴표 구분자 테스트를 추가했다. 어긋난 닫는 따옴표(`<<'EOF"`)는 셸 자체가 구문 오류로 보는 입력이라 훅을 바꾸지 않았다(훅 변경이 결과를 바꾸지 않음을 이전·이후 훅으로 확인했다).

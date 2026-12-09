@@ -1,0 +1,45 @@
+{
+  "schema": 1,
+  "reviewed_at": "2026-12-09",
+  "servers": [
+    {
+      "id": "playwright",
+      "kind": "mcp",
+      "transport": "stdio",
+      "command": "npx",
+      "args": ["@playwright/mcp@0.0.83", "--headless", "--isolated"],
+      "package": "@playwright/mcp",
+      "pinned_version": "0.0.83",
+      "trust": "reviewed",
+      "approval": "owner",
+      "license": "Apache-2.0",
+      "source_url": "https://github.com/microsoft/playwright-mcp",
+      "allowed_tools": [
+        "mcp__playwright__browser_navigate",
+        "mcp__playwright__browser_navigate_back",
+        "mcp__playwright__browser_snapshot",
+        "mcp__playwright__browser_click",
+        "mcp__playwright__browser_hover",
+        "mcp__playwright__browser_type",
+        "mcp__playwright__browser_fill_form",
+        "mcp__playwright__browser_press_key",
+        "mcp__playwright__browser_select_option",
+        "mcp__playwright__browser_handle_dialog",
+        "mcp__playwright__browser_wait_for",
+        "mcp__playwright__browser_tabs",
+        "mcp__playwright__browser_resize",
+        "mcp__playwright__browser_console_messages",
+        "mcp__playwright__browser_network_requests",
+        "mcp__playwright__browser_take_screenshot",
+        "mcp__playwright__browser_verify_element_visible",
+        "mcp__playwright__browser_verify_list_visible",
+        "mcp__playwright__browser_verify_text_visible",
+        "mcp__playwright__browser_verify_value",
+        "mcp__playwright__browser_close"
+      ],
+      "secret_env": [],
+      "timeout_ms": 60000,
+      "notes": "The same pin as .mcp.json.example (reviewed 2026-11-05) and the tool list already reviewed for .claude/agents/test.md. Apache-2.0 was verified at commit f183dad4 in docs/source-adoption-2026-11-14.json. Registering a server does not enable it: copying .mcp.json.example to .mcp.json is the owner's decision. A browser render is an artifact, not gate evidence (DECISIONS D4)."
+    }
+  ]
+}

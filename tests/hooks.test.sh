@@ -903,9 +903,10 @@ for pair in ta tcx; do
   # The same directory written with a collapsed or dotted separator.
   $pair coding 2 Bash command "cp /tmp/x .claude//hooks/evil.sh"
   $pair coding 2 Bash command "cp /tmp/x .claude/./hooks/evil.sh"
-  # An NTFS alternate data stream names the same file.
-  $pair coding 2 Write file_path ".claude/settings.json::$DATA"
-  $pair coding 2 Write file_path "tests/run-all.sh::$DATA"
+  # An NTFS alternate data stream names the same file. Single quotes keep the literal `$DATA`
+  # in the payload: under `set -u` a double-quoted `$DATA` aborts the whole suite.
+  $pair coding 2 Write file_path '.claude/settings.json::$DATA'
+  $pair coding 2 Write file_path 'tests/run-all.sh::$DATA'
   # Unknown MCP tools: the trust set is protected like the evidence directory.
   $pair coding 2 mcp__fs__write path ".claude/hooks/evil.sh"
   $pair coding 2 mcp__fs__write path ".claude/workflows/phase-gate.js"

@@ -82,3 +82,6 @@ Navigation only: read `docs/compound-log-active.md` first and the full `docs/com
 - [2026-12-01] Phase evidence-baseline run 24 - Archive and index parity, probing before shipping, report counts, test cost
 - [2026-12-08] External survey and local history rewrite - Lexical router baseline, DRM host files, unpushed rewrite
 - [2026-12-09] Source audit rounds 1-10 - Hook bypasses, gate fail-opens, scan gaps
+- [2026-12-09] 4-repo 재분석 - 능력 계층(커넥터·도구·트리거) 선언과 검사
+- [2026-12-09] 미검증 항목 10회 시뮬레이션 - 판정 엔진과 정적 라운드의 경계
+- 2026-12-09: Phase 재attest 시도 - 읽기 신호와 로컬 실행 환경의 이중 차단

@@ -350,6 +350,20 @@
       "copied_files": [],
       "credit_url": null,
       "concept": "Cited in skills/coding-master/SKILL.md as an external reference or recommended install; no source copied into this repository."
+    },
+    {
+      "id": "microsoft-playwright-mcp",
+      "source_url": "https://github.com/microsoft/playwright-mcp",
+      "license_url": "https://github.com/microsoft/playwright-mcp/blob/f183dad4a52965583e3cc1d59b88cdc279e2e57d/LICENSE",
+      "license_commit": "f183dad4a52965583e3cc1d59b88cdc279e2e57d",
+      "license_sha256": "9a7110fc2d2f964038e5dc49128f908f29f47a574c961cba16085914e879cbda",
+      "license_label": "Apache-2.0",
+      "verified_spdx": "Apache-2.0",
+      "checked_at": "2026-12-09",
+      "method": "reference-only",
+      "copied_files": [],
+      "credit_url": "https://github.com/microsoft/playwright-mcp",
+      "concept": "Only the pinned package version (0.0.83) and the reviewed MCP tool names are cited in agent/connectors.json. No upstream file, text, or configuration was copied; the license text was hashed from the pinned commit before recording."
     }
   ]
 }
