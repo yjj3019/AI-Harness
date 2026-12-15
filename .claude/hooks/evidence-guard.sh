@@ -64,28 +64,24 @@ norm_path() {
 # target that does not exist yet. Folding only ever ADDS a spelling to check (the unfolded one is checked too), so it
 # can turn an allow into a deny and never the reverse. The text is split on "/" with word splitting, not `read`, so a
 # newline inside a component stays part of that component. Leading ".." components stay. A component that ends in a
-# colon (a drive) is never popped.
+# colon (a drive) is never popped. The kept components live in one string (no arrays: bash 3.2 on macOS mishandled
+# `unset` and slices of arrays in these functions); a component never holds a "/", so the last one is `${stack##*/}`
+# and popping is `${stack%/*}`.
 fold_dotdot_path() {
-  local p=$1 lead= part last out_n
-  local -a parts=() out=()
+  local p=$1 lead= part last stack=
   [[ $p == /* ]] && lead=/
   local IFS=/
   set -f
-  parts=($p)
-  set +f
-  for part in ${parts[@]+"${parts[@]}"}; do
-    out_n=${#out[@]}; last=
-    [ "$out_n" -gt 0 ] && last=${out[$((out_n - 1))]}
-    if [ "$part" = .. ] && [ "$out_n" -gt 0 ] && [ "$last" != .. ] && [[ $last != *: ]]; then
-      # Rebuild instead of `unset`: bash 3.2 leaves a gap and the next `+=` can land past it.
-      if [ "$out_n" -le 1 ]; then out=(); else out=("${out[@]:0:$((out_n - 1))}"); fi
+  for part in $p; do
+    last=${stack##*/}
+    if [ "$part" = .. ] && [ -n "$stack" ] && [ "$last" != .. ] && [[ $last != *: ]]; then
+      if [[ $stack == */* ]]; then stack=${stack%/*}; else stack=; fi
     elif [ -n "$part" ]; then
-      out+=("$part")
+      stack+=${stack:+/}$part
     fi
   done
-  local joined=
-  for part in ${out[@]+"${out[@]}"}; do joined+=${joined:+/}$part; done
-  printf '%s%s' "$lead" "$joined"
+  set +f
+  printf '%s%s' "$lead" "$stack"
 }
 # The same fold for every word of a command text that holds a ".." (words split on blanks and newlines).
 fold_words() {

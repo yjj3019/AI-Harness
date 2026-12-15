@@ -32,29 +32,25 @@ deny() {
 # xargs can still evade this guard (or cause false positives); host permissions are required.
 # Fold "name/.." pairs of a literal path: "docs/../.git" is ".git" and "build/.." is the working directory.
 # A component that is a variable, a "~", a drive ("C:") or a glob is not a plain name and is left alone. The text is
-# split with word splitting on "/", not `read`, so a newline stays part of its component.
+# split with word splitting on "/", not `read`, so a newline stays part of its component. The kept components live in
+# one string (no arrays: bash 3.2 on macOS mishandled both `unset` and slices of arrays here); a component never holds
+# a "/", so the last one is `${stack##*/}` and popping is `${stack%/*}`.
 fold_dotdot() {
-  local p=$1 lead= part last out_n
-  local -a parts=() out=()
+  local p=$1 lead= part last stack=
   [[ $p == /* ]] && lead=/
   local IFS=/
   set -f
-  parts=($p)
-  set +f
-  for part in ${parts[@]+"${parts[@]}"}; do
-    out_n=${#out[@]}; last=
-    [ "$out_n" -gt 0 ] && last=${out[$((out_n - 1))]}
-    if [ "$part" = .. ] && [ "$out_n" -gt 0 ] && [[ "$last" != .. && "$last" != . && "$last" != '~'* && "$last" != '$'* && "$last" != *: && "$last" != '*' ]]; then
-      # Rebuild instead of `unset`: bash 3.2 leaves a gap and the next `+=` can land past it.
-      if [ "$out_n" -le 1 ]; then out=(); else out=("${out[@]:0:$((out_n - 1))}"); fi
+  for part in $p; do
+    last=${stack##*/}
+    if [ "$part" = .. ] && [ -n "$stack" ] && [[ "$last" != .. && "$last" != . && "$last" != '~'* && "$last" != '$'* && "$last" != *: && "$last" != '*' ]]; then
+      if [[ $stack == */* ]]; then stack=${stack%/*}; else stack=; fi
     elif [ -n "$part" ]; then
-      out+=("$part")
+      stack+=${stack:+/}$part
     fi
   done
-  p=
-  for part in ${out[@]+"${out[@]}"}; do p+=${p:+/}$part; done   # explicit join: `${out[*]-}` joined with a blank on bash 3.2
-  if [ -z "$p" ] && [ -z "$lead" ]; then p=.; fi
-  printf '%s%s' "$lead" "$p"
+  set +f
+  if [ -z "$stack" ] && [ -z "$lead" ]; then stack=.; fi
+  printf '%s%s' "$lead" "$stack"
 }
 # Folding only adds a spelling to check: what was refused as written (`/bin/../tmp/x`, where /bin may be a link
 # to /usr/bin) stays refused.
