@@ -1,13 +1,13 @@
 {
   "schema": 1,
   "phase": "evidence-baseline",
-  "tree": "e655b38855e2622663e11f0c0a59bb70f415bb7754160736d1c7972f78b55d2d",
+  "tree": "173b3465029fa5df427734e7b106f1075a630cdae82b3f859cba7882dcf22d4b",
   "argv": [
     "bash",
     "tests/run-all.sh"
   ],
   "require_test_summary": true,
   "require_read_proof": true,
-  "evidence_chain_sha256": "a07124c28248d0d54c5b0dfe6be4b35cd45e7cf5c6e81807a242c835e16699fb",
-  "attested_at": "2026-12-15T15:34:03.919Z"
+  "evidence_chain_sha256": "7d94643a09e409997ad897b7a2cc6ae4132b414a468a0b58a5fa458d38082bd8",
+  "attested_at": "2026-12-15T16:32:52.640Z"
 }
