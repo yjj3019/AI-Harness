@@ -39,6 +39,7 @@ const PRODUCTION_FILES = [
   "scripts/context-contract.js",
   "scripts/phase-definition.js",
   "scripts/design-channel-check.js",
+  "dashboard/index.html",
   "scripts/eval-set-check.js",
   "scripts/evidence-redact.js",
   "scripts/handoff-lint.js",
@@ -124,6 +125,6 @@ test("the node summary gate rejects empty, all-skipped, too-small and too-skippy
 });
 test("run-all uses the summary gate with the committed minimums", () => {
   const script = fs.readFileSync(path.join(__dirname, "run-all.sh"), "utf8");
-  assert.ok(script.includes("floor=${HARNESS_MIN_TEST_FILES:-48}"));
+  assert.ok(script.includes("floor=${HARNESS_MIN_TEST_FILES:-49}"));
   assert.ok(script.includes('test-summary-gate.js "$node_log" "${HARNESS_MIN_TESTS:-400}" "${HARNESS_MAX_SKIPPED:-20}"'));
 });

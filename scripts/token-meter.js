@@ -9,7 +9,10 @@
 // Supported log formats (measured 2026-11-15):
 //   claude: <root>/.claude/projects/<slug>/<uuid>.jsonl
 //           line type "assistant" -> message.usage.{input_tokens,cache_read_input_tokens,
-//           cache_creation_input_tokens,output_tokens}; one such line = one API call.
+//           cache_creation_input_tokens,output_tokens}. Claude Code writes one line per content block of a
+//           message, each repeating the same message.id and usage (measured 2026-12-15: 116 of 251, 1265 of
+//           2199 and 1270 of 2230 lines in three recent sessions repeated an id, always with identical usage),
+//           so a message.id counts once (the first line wins); a line without an id counts on its own.
 //           Sub-agent logs under <slug>/<uuid>/subagents/*.jsonl belong to the parent session.
 //   codex:  <root>/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl
 //           line type "event_msg" payload.type "token_count" -> info.last_token_usage
@@ -114,6 +117,8 @@ function meterClaude(root) {
     const all = { input: 0, cache_read: 0, cache_write: 0, output: 0, calls: 0 };
     let unknown_fields = 0, bad_lines = 0, mtime = 0, readable = true;
     let costState = null;
+    const seenIds = new Set();
+    let duplicate_lines = 0;
     for (const f of s.files) {
       const { lines, unreadable, tooBig } = readLines(f.path);
       if (unreadable || tooBig) { readable = false; continue; }
@@ -127,6 +132,11 @@ function meterClaude(root) {
         if (o.type !== "assistant" || !o.message || typeof o.message !== "object") continue;
         const u = o.message.usage;
         if (!u || typeof u !== "object") continue;
+        const messageId = o.message.id;
+        if (typeof messageId === "string" && messageId) {
+          if (seenIds.has(messageId)) { duplicate_lines += 1; continue; }
+          seenIds.add(messageId);
+        }
         all.calls += 1;
         if (isTopFile) top.calls += 1;
         for (const [key, field] of [["input_tokens", "input"], ["cache_read_input_tokens", "cache_read"], ["cache_creation_input_tokens", "cache_write"], ["output_tokens", "output"]]) {
@@ -165,6 +175,7 @@ function meterClaude(root) {
       total_tokens: all.input + all.cache_read + all.cache_write + all.output,
       unknown_fields,
       bad_lines,
+      duplicate_lines,
       subagent_files: s.subagentFiles,
       cost_state: costStateAgg,
       cost_state_cross_check: crossCheck,
@@ -246,7 +257,11 @@ function meterCodex(root) {
 
 function sumTotals(rows, fields) {
   const out = {};
-  for (const k of fields) out[k] = rows.reduce((n, r) => n + r[k], 0);
+  // A counter a host's rows do not carry (reasoning tokens exist only in codex logs) stays null, not NaN.
+  for (const k of fields) {
+    const have = rows.filter(r => typeof r[k] === "number");
+    out[k] = have.length ? have.reduce((n, r) => n + r[k], 0) : null;
+  }
   out.sessions = rows.length;
   return out;
 }

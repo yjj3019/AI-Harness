@@ -12,7 +12,7 @@ const source = ".claude/workflows/phase-gate.js";
 const inputs = [source, ".claude/workflows/test-summary.js", "scripts/context-contract.js",
   "tests/phase-gate-run-integrity.test.js", "tests/strict-phase-e2e.test.js", "tests/phase-gate.test.js"];
 const mutations = [
-  { name: "tree-comparison", suite: inputs[3], testName: "passing command that changes tracked.txt records FAIL", assertionLine: 46, from: "const treeOk = treeBefore === treeAfter;", to: "const treeOk = true;" },
+  { name: "tree-comparison", suite: inputs[3], testName: "passing command that changes tracked.txt records FAIL", assertionLine: 46, from: "const treeOk = treeBefore === treeAfter && (!requireBoundTree || treeAfter !== null);", to: "const treeOk = true;" },
   { name: "command-pin", suite: inputs[4], testName: "pinned command differs: reject before executing", assertionLine: 74, from: "if (pinned && JSON.stringify(pinned) !== JSON.stringify(cmd)) {", to: "if (false) {" },
   { name: "hash-chain", suite: inputs[5], testName: "editing an evidence file breaks the hash chain", assertionLine: 157, from: "ev.prev.sha256 !== prevSha", to: "false" },
 ];
@@ -112,4 +112,4 @@ function main() {
 if (require.main === module) {
   try { main(); } catch (error) { console.error("probe error:", error.message); process.exitCode = 1; }
 }
-module.exports = { replaceOnce, classify, hash, hashes, runCopy, runPlan };
+module.exports = { mutations, source, replaceOnce, classify, hash, hashes, runCopy, runPlan };

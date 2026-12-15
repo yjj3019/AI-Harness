@@ -83,8 +83,9 @@ function main() {
     try { text = fs.readFileSync(file, "utf8"); }
     catch (error) { ioErrors.push(`${rel}: cannot read file (${error.code || error.message})`); continue; }
     const body = text.replace(/^---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/, "");
-    for (const { re, why } of SECRETS) if (re.test(body)) errors.push(`${rel}: secret-shaped pattern matched (${why})`);
-    if (body.match(PII_EMAIL)) warnings.push(`${rel}: email-like token present (redact before dreaming)`);
+    // Frontmatter is part of the stored fact: scan the whole text, not only the body.
+    for (const { re, why } of SECRETS) if (re.test(text)) errors.push(`${rel}: secret-shaped pattern matched (${why})`);
+    if (text.match(PII_EMAIL)) warnings.push(`${rel}: email-like token present (redact before dreaming)`);
     const links = [...body.matchAll(/\[\[([^\]|#]+)[^\]]*\]\]|\(([^)\s]+\.md[^)\s]*)\)/g)];
     for (const m of links) {
       const raw = (m[1] || m[2]).split("#")[0];
@@ -105,7 +106,7 @@ function main() {
         if (!adjacentExists) errors.push(`${rel}: broken link -> ${raw}`);
       }
     }
-    if (!body.match(/^\s*date:\s*\d{4}-\d{2}-\d{2}\b/m) && rel !== "_index.md") {
+    if (!text.match(/^\s*date:\s*\d{4}-\d{2}-\d{2}\b/m) && rel !== "_index.md") {
       warnings.push(rel + ": no ISO date: line (facts must be dated for TTL-aware supersede)");
     }
   }

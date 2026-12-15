@@ -81,4 +81,19 @@ Each bullet ends with the source entry date. Static/fixture evidence is never li
 - Probe guards with real payloads before trusting a review: globs, trailing dots, `.js`-less gate calls and `git -C ... reset --hard` all slipped past guards that their tests covered only in the plain spelling. [2026-11-22]
 - A frozen count is not a frozen set, and exit code 0 is not a test run: freeze exact patterns and check executed/skipped counts. [2026-11-22]
 
-Entries covered: 2026-10-23 .. 2026-11-22
+## Phase runs 16-24 (2026-11-28 .. 2026-12-01)
+- Check the affected row count on every conditional state transition; on zero rows re-read and return the ledger's result, not the caller's assumption. [2026-11-28]
+- A guard duplicated in two host hooks needs one test per copy plus a drift check that also asserts the extracted line is non-empty. [2026-11-28]
+- After a chained `git add && git commit`, verify with `git log` and `git status` that the commit exists before recording evidence; stage explicit paths in a separate step. [2026-11-28]
+- A tool's observation (a check count from a guard) is not the rule; read the authoritative source (the ruleset) before stating it in a policy doc. [2026-11-28]
+- Test every option-skipping rule in both bundled (`-nu root`) and attached (`-uroot`) forms; a fix verified only against its own case lets the neighbouring case regress. [2026-11-28]
+- A no-leak test needs a fixture that triggers every output line of that file, not only the line the feature added. [2026-11-28]
+- A suite that runs only in a separate CI job is not Phase evidence until a test inside the bound command invokes it. [2026-11-28]
+- Observe real bash on exact script files before encoding a shell rule in a hook; where shells differ, end the text early and over-scan. [2026-12-01]
+- Treat an independent static-review rejection as probable: reproduce it with a correctly built input before disputing it. [2026-12-01]
+- Edit no tracked non-excluded file while a bound test runs; a plain full run takes about 110 minutes (set `PHASE_GATE_TEST_TIMEOUT_MS=21600000`), and a stopped run needs `phase-gate.js unlock`. [2026-12-01]
+- When archiving, compare every `###` entry and dated `##` heading of the log with the index by script before the bound test. [2026-12-01]
+- Probe old against new behaviour on the inputs a change targets; if nothing differs, do not ship the change or a test that cannot guard it. [2026-12-01]
+- Count tests and files from the diff, not from memory; reports are hash-bound and cannot be edited afterwards. [2026-12-01]
+
+Entries covered: 2026-10-23 .. 2026-12-01

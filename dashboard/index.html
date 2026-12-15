@@ -10,6 +10,7 @@
       --text: #e8e6e3;
       --muted: #8a8680;
       --line: #333;
+      --empty: #444;
       --ok: #5C8A6B;
       --warn: #B87333;
       --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
@@ -17,16 +18,16 @@
     body { margin: 0; background: var(--bg); color: var(--text); font-family: system-ui, sans-serif; }
     header { padding: 24px 32px; border-bottom: 1px solid var(--line); }
     h1 { margin: 0; font-size: 20px; font-weight: 500; }
-    .sub { color: var(--muted); font-size: 13px; margin-top: 4px; }
+    .sub { color: var(--muted); font-size: 14px; margin-top: 4px; }
     main { padding: 24px 32px; max-width: 960px; }
     .phase { border: 1px solid var(--line); margin-bottom: 12px; }
     .phase-header { display: flex; justify-content: space-between; padding: 12px 16px; background: var(--surface); }
-    .phase-id { font-family: var(--mono); font-size: 13px; }
+    .phase-id { font-family: var(--mono); font-size: 14px; }
     .evidence { font-family: var(--mono); font-size: 12px; color: var(--muted); }
     .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 4px; }
     .dot.ok { background: var(--ok); }
     .dot.warn { background: var(--warn); }
-    .dot.empty { background: #444; }
+    .dot.empty { background: var(--empty); }
     footer { padding: 16px 32px; color: var(--muted); font-size: 12px; border-top: 1px solid var(--line); }
   </style>
 </head>

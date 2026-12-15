@@ -36,6 +36,7 @@ function checkHtml(file) {
   }
   for (const m of text.matchAll(FAMILY)) {
     const fams = m[1].split(",").map((s) => s.trim()).filter(Boolean);
+    if (fams.length === 1 && /^var\(--[A-Za-z0-9_-]+\)$/.test(fams[0])) continue;
     if (fams.length < 2) found.push(`single-family declaration: font-family: ${m[1].trim()} @${m.index}`);
   }
   for (const m of text.matchAll(INLINE_STYLE)) {
@@ -55,7 +56,9 @@ function checkCode(file) {
     if (!SCALE.has(v)) found.push(`off-scale gap: ${m[0]} @${m.index}`);
   }
   for (const m of text.matchAll(HEX)) {
-    if (!/\bvar\(--/.test(text.slice(Math.max(0, m.index - 60), m.index))) {
+    const before = text.slice(Math.max(0, m.index - 60), m.index);
+    // Allowed: a use through a token (`var(--x, #fff)` fallback) and the definition of the token itself (`--x: #fff;`).
+    if (!/\bvar\(--/.test(before) && !/--[A-Za-z0-9_-]+\s*:\s*$/.test(before)) {
       found.push(`bare color literal: ${m[0]} @${m.index}`);
     }
   }
@@ -72,7 +75,8 @@ const EVIDENCE_CONTRACT = {
 
 function checkEvidence(channel, file) {
   const data = JSON.parse(fs.readFileSync(file, "utf8"));
-  const required = EVIDENCE_CONTRACT[channel] || [];
+  if (!Object.hasOwn(EVIDENCE_CONTRACT, channel)) return [`evidence contract: unknown channel ${JSON.stringify(channel)} (expected ${Object.keys(EVIDENCE_CONTRACT).join(", ")})`];
+  const required = EVIDENCE_CONTRACT[channel];
   const missing = required.filter((k) => !(k in data));
   const status = data.status;
   const okStatus = ["SUCCESS", "PARTIAL_SUCCESS", "FAILURE", "SKIPPED"].includes(status);
@@ -94,8 +98,9 @@ function checkScorecard(file) {
   if (items.length === 0) return ["scorecard has no items (a scorecard with no measured rows is no evaluation)"];
   const bad = [];
   for (const it of items) {
-    const label = it && typeof it.item === "string" ? it.item : "?";
-    if (typeof label === "?" || !label) { bad.push("item label missing"); continue; }
+    if (it === null || typeof it !== "object" || Array.isArray(it)) { bad.push("item is not an object"); continue; }
+    const label = typeof it.item === "string" ? it.item.trim() : "";
+    if (!label) { bad.push("item label missing"); continue; }
     if (it.unknown === true) {
       // UNKNOWN 명시 = 허용 (미검증은 UNKNOWN 표기 규율) — 단 사유(reason)는 필수.
       if (typeof it.reason !== "string" || it.reason.trim() === "") bad.push(label + ": UNKNOWN item without reason (why unmeasured?)");
@@ -140,4 +145,12 @@ function main() {
   }
 }
 
-main();
+if (require.main === module) {
+  try { main(); }
+  catch (error) {
+    // Invalid JSON is a finding (exit 1, as before); an unreadable file is an IO error (exit 2). Never a stack trace.
+    console.error(`design-channel-check: ${error.message}`);
+    process.exit(error instanceof SyntaxError ? 1 : 2);
+  }
+}
+module.exports = { checkEvidence, checkScorecard };

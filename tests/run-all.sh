@@ -33,9 +33,9 @@ for file in tests/*.test.js; do
   [ -f "$file" ] && test_files+=("$file")
 done
 count=${#test_files[@]}
-# The committed inventory is 48 files. A removed or renamed suite must fail here, not shrink the gate.
+# The committed inventory is 49 files. A removed or renamed suite must fail here, not shrink the gate.
 # The override exists only for the fixture tests of this script (tests/test-inventory.test.js).
-floor=${HARNESS_MIN_TEST_FILES:-48}
+floor=${HARNESS_MIN_TEST_FILES:-49}
 echo "test files: $count (floor $floor)"
 if [ "$count" -lt "$floor" ]; then
   echo "ERROR: test file count $count is below the floor $floor. A suite file was probably removed or renamed; restore it, or adjust the floor in tests/run-all.sh deliberately." >&2
@@ -66,12 +66,15 @@ phase handoff-lint node scripts/handoff-lint.js
 phase agents-lint bash tests/agents-lint.sh
 phase package-lint node scripts/package-lint.js
 phase design-channel node scripts/design-channel-check.js code scripts
+# The only UI in the repository: scripts/ holds no .css or .html, so the line above cannot fail on a page.
+phase design-dashboard node scripts/design-channel-check.js code dashboard
+phase design-dashboard-html node scripts/design-channel-check.js html dashboard/index.html
 phase eval-set node scripts/eval-set-check.js
 phase evidence-redact node scripts/evidence-redact.js docs/HANDOFF.md docs/HANDOFF-history-2026-11-20.md docs/compound-log.md docs/compound-log.archive.md docs/compound-log-active.md
 phase hooks bash tests/hooks.test.sh
 wait
 fails=0
-for l in skill-audit secret-scan tree-exclude handoff-lint agents-lint package-lint design-channel eval-set evidence-redact hooks; do
+for l in skill-audit secret-scan tree-exclude handoff-lint agents-lint package-lint design-channel design-dashboard design-dashboard-html eval-set evidence-redact hooks; do
   echo "== $l =="
   cat "$tmp_dir/out.$l"
   s=$(cat "$tmp_dir/st.$l" 2>/dev/null || echo 2)

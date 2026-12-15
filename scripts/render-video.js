@@ -42,7 +42,11 @@ function parseArgs(argv) {
   };
   for (let i = 0; i < argv.length; i++) {
     const t = argv[i];
-    const next = () => { i += 1; return argv[i]; };
+    const next = () => {
+      i += 1;
+      if (argv[i] === undefined) fail(`${t} needs a value`);
+      return argv[i];
+    };
     if (t === "--page") a.page = path.resolve(next());
     else if (t === "--out") a.out = path.resolve(next());
     else if (t === "--viewport") a.viewport = next();
@@ -62,6 +66,7 @@ function parseArgs(argv) {
   a.vw = parseInt(m[1], 10);
   a.vh = parseInt(m[2], 10);
   if (!(a.duration >= 0) || !isFinite(a.duration)) fail("--duration must be a non-negative number");
+  if (!(a.frameTime >= 0) || !isFinite(a.frameTime)) fail("--frame-time must be a non-negative number");
   if (a.channel !== "msedge" && a.channel !== "chrome") fail('--channel must be "msedge" or "chrome"');
   return a;
 }
@@ -260,20 +265,12 @@ function decodePng(file) {
 
 function psnrRgb(bufA, bufB) {
   if (bufA.length !== bufB.length) return { value: null, reason: "buffer size mismatch" };
-  const n = bufA.length / 3;
-  const sse = [0, 0, 0];
-  for (let i = 0; i < bufA.length; i++) { const d = bufA[i] - bufB[i]; sse[i % 3] += d * d; }
-  let sum = 0;
-  let allZero = true;
-  for (let c = 0; c < 3; c++) {
-    const mse = sse[c] / n;
-    if (mse === 0) continue;
-    allZero = false;
-    sum += 10 * Math.log10(65025 / mse);
-  }
-  if (allZero) return { value: "inf", reason: "identical pixels" };
-  // 8-bit per-channel dB average over R, G, B (ffmpeg psnr "average" semantics for rgb24).
-  return { value: Math.round((sum / 3) * 100) / 100 };
+  let sse = 0;
+  for (let i = 0; i < bufA.length; i++) { const d = bufA[i] - bufB[i]; sse += d * d; }
+  if (sse === 0) return { value: "inf", reason: "identical pixels" };
+  // 8-bit PSNR from the MEAN squared error over R, G and B (ffmpeg psnr "average" semantics for rgb24).
+  // Averaging per-channel dB values instead would count an identical channel as 0 dB.
+  return { value: Math.round(10 * Math.log10(65025 / (sse / bufA.length)) * 100) / 100 };
 }
 
 // --- main -------------------------------------------------------------------
@@ -334,7 +331,7 @@ async function main() {
         psnr = { value: null, reason: `dimension mismatch: ref ${r.width}x${r.height} vs frame ${f.width}x${f.height}` };
       } else {
         psnr = psnrRgb(r.rgb, f.rgb);
-        psnr.method = "node png-decode + rgb24 per-channel dB average (8-bit)";
+        psnr.method = "node png-decode + rgb24 mean-MSE PSNR (8-bit, ffmpeg psnr average semantics)";
       }
     } catch (e) {
       psnr = { value: null, reason: String(e && e.message || e) };
@@ -368,7 +365,10 @@ async function main() {
   process.exit(0);
 }
 
-main().catch((e) => {
-  console.log(JSON.stringify({ status: "error", error: String(e && e.message || e) }));
-  process.exit(1);
-});
+if (require.main === module) {
+  main().catch((e) => {
+    console.log(JSON.stringify({ status: "error", error: String(e && e.message || e) }));
+    process.exit(1);
+  });
+}
+module.exports = { psnrRgb };

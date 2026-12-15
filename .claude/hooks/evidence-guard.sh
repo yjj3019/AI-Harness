@@ -4,6 +4,8 @@
 #        evidence-guard.sh deny   (guard selected edits and Bash calls; Read is not blocked)
 #        evidence-guard.sh test   (may only call `phase-gate run`)
 # Only the orchestrator (main session) records evidence, through phase-gate.js.
+# MCP tools: inputs that name the evidence directory anywhere, and path-like values (see the mcp case) that name the trust set,
+# are refused for a subagent, including reads through an MCP file tool.
 # Path matching is a guardrail, not a security boundary: symlinks, other aliases,
 # other tools and indirect writes are not resolved; host tool semantics are unverified.
 # Fail-closed if jq is missing, the input is unparsable, or an inspection cannot run.
@@ -58,6 +60,42 @@ norm_path() {
   printf '%s' "$p"
 }
 
+# Fold "name/.." pairs: "docs/x/../attestations/a.json" names docs/attestations/a.json, and `-e` cannot tell for a
+# target that does not exist yet. Folding only ever ADDS a spelling to check (the unfolded one is checked too), so it
+# can turn an allow into a deny and never the reverse. The text is split on "/" with word splitting, not `read`, so a
+# newline inside a component stays part of that component. Leading ".." components stay. A component that ends in a
+# colon (a drive) is never popped. The kept components live in one string (no arrays: bash 3.2 on macOS mishandled
+# `unset` and slices of arrays in these functions); a component never holds a "/", so the last one is `${stack##*/}`
+# and popping is `${stack%/*}`.
+fold_dotdot_path() {
+  local p=$1 lead= part last stack=
+  [[ $p == /* ]] && lead=/
+  local IFS=/
+  set -f
+  for part in $p; do
+    last=${stack##*/}
+    if [ "$part" = .. ] && [ -n "$stack" ] && [ "$last" != .. ] && [[ $last != *: ]]; then
+      if [[ $stack == */* ]]; then stack=${stack%/*}; else stack=; fi
+    elif [ -n "$part" ]; then
+      stack+=${stack:+/}$part
+    fi
+  done
+  set +f
+  printf '%s%s' "$lead" "$stack"
+}
+# The same fold for every word of a command text that holds a ".." (words split on blanks and newlines).
+fold_words() {
+  local out= w
+  local IFS=$' \t\n'
+  set -f
+  for w in $1; do
+    [[ $w == *..* ]] && w=$(fold_dotdot_path "$w")
+    out+="$w "
+  done
+  set +f
+  printf '%s' "$out"
+}
+
 # Win32 ignores trailing dots and spaces on a path component, so "x.sh." and ".claude./hooks" name the same files as
 # "x.sh" and ".claude/hooks". Strip them from every component ("." and ".." components are left alone).
 strip_win32_tails() {
@@ -82,16 +120,21 @@ re_dot_glob_path='(^|/)\.[^/]*[*?\[{]'
 re_trust_set='(^|/)(\.claude/(workflows/|hooks/|settings[^/]*\.json$|required-test-command\.json$|attestation-public-key\.pem$)|\.codex/(hooks/|hooks\.json$|config\.toml$)|\.github/(workflows/|required-phases\.json$|CODEOWNERS$)|CODEOWNERS$|docs/attestations/|tests/run-all\.sh$|scripts/(phase-definition|context-contract|tree-exclude-check|merge-guard|verify-attestation-inventory|test-summary-gate|secret-scan|source-adoption-check)\.js$)|(^|/)phase-gate\.js[.\ ]*(:[^/]*)?$'
 
 check_write_path() { # check_write_path <raw path>
-  local raw=$1 norm real
+  local raw=$1 norm real folded form
   [ -n "$raw" ] || block "missing file path in the tool input"
   norm=$(strip_win32_tails "$(norm_path "$raw")")
-  [[ $norm =~ $re_signing_key ]] && block "the attestation signing key is for the orchestrator only"
-  [[ $norm =~ $re_short_names ]] && block "an 8.3 short name may alias a protected directory; use the long name"
-  [[ $norm =~ $re_evidence_component ]] && block "only the orchestrator records evidence"
-  [[ $norm =~ $re_dot_glob_path ]] && block "a wildcard in a dot-prefixed path component may reach .phase-evidence"
-  [[ $norm =~ $re_trust_set ]] && block "only the orchestrator may modify the gate and its guards ($norm)"
+  folded=$norm
+  [[ $norm == *..* ]] && folded=$(strip_win32_tails "$(fold_dotdot_path "$norm")")
+  for form in "$norm" "$folded"; do
+    [[ $form =~ $re_signing_key ]] && block "the attestation signing key is for the orchestrator only"
+    [[ $form =~ $re_short_names ]] && block "an 8.3 short name may alias a protected directory; use the long name"
+    [[ $form =~ $re_evidence_component ]] && block "only the orchestrator records evidence"
+    [[ $form =~ $re_dot_glob_path ]] && block "a wildcard in a dot-prefixed path component may reach .phase-evidence"
+    [[ $form =~ $re_trust_set ]] && block "only the orchestrator may modify the gate and its guards ($form)"
+  done
   # Best-effort realpath for existing targets (catches symlinks). A missing realpath is skipped; a failing one is not.
   if [ -e "$raw" ] && command -v realpath >/dev/null 2>&1; then
+    [[ $raw == -* ]] && raw=./$raw   # a file named like an option
     real=$(realpath "$raw" 2>/dev/null) || block "cannot resolve the target path"
     real=$(strip_win32_tails "$(norm_path "$real")")
     [[ $real =~ $re_evidence_component ]] && block "only the orchestrator records evidence"
@@ -128,7 +171,10 @@ check_command() { # check_command <command text> (Bash and PowerShell)
   while [[ $cmd_w =~ $re_devnull ]]; do cmd_w=${BASH_REMATCH[1]}${BASH_REMATCH[2]}; done
   while [[ $cmd_w =~ $re_fddup ]]; do cmd_w=${BASH_REMATCH[1]}${BASH_REMATCH[2]}; done
   local re_cmd_redirect='[>]'
-  if [[ $cmd_n =~ $re_cmd_trust ]] && { [[ $cmd_n =~ $re_cmd_write ]] || [[ $cmd_w =~ $re_cmd_redirect ]] || [[ $cmd_n =~ $re_cmd_inline ]]; }; then
+  # A ".." pair can hide a trust-set path from the match above (`> .github/x/../workflows/a.yml`): match the folded text too.
+  local cmd_f=$cmd_n
+  [[ $cmd_n == *..* ]] && cmd_f=$(fold_words "$cmd_n")
+  if { [[ $cmd_n =~ $re_cmd_trust ]] || [[ $cmd_f =~ $re_cmd_trust ]]; } && { [[ $cmd_n =~ $re_cmd_write ]] || [[ $cmd_w =~ $re_cmd_redirect ]] || [[ $cmd_n =~ $re_cmd_inline ]]; }; then
     block "a command that writes the gate's trust set (hooks, settings, command pin, run-all.sh, CI) is for the orchestrator only"
   fi
   # 8.3 short names of protected directories and files in command text (HEAD~1 and similar stay allowed).
@@ -164,6 +210,28 @@ case "$tool" in
     # evidence directory or its alias anywhere in their input.
     re_mcp='\.phase-|phase-~[0-9]'
     [[ $input =~ $re_mcp ]] && block "MCP tool input must not touch .phase-evidence/"
+    # The trust set and the signing key too: every short string value of the input is read as a path and goes
+    # through the same checks as a Write target (a value that merely mentions a path in prose is not matched).
+    # Only values that are meant as a path are read as one: those under a key that names a path, file, directory, URI,
+    # destination, target, source or output, one path per line, and object keys that contain a slash. A selector or a
+    # search pattern under another key (`.btn[disabled]`, `.*error.*`, `HEAD~1`) is ordinary text. A tool input with
+    # more such values than the limit is refused, so padding cannot push the real target past the hook timeout.
+    leaves=$(printf '%s' "$input" | jq -r '
+      ["path","file","dir","uri","url","dest","target","source","src","folder","location","output","name"] as $words
+      | ( [ .tool_input | paths(strings) as $p
+            | ($p | map(select(type == "string")) | last // "" | ascii_downcase) as $k
+            | select($words | any(. as $w | $k | contains($w)))
+            | getpath($p) ]
+          + [ .tool_input | .. | objects | keys[] | select(contains("/")) ] )
+      | .[] | split("\n")[] | select(length > 0 and length < 4096)' 2>/dev/null) || block "invalid tool input"
+    leaf_count=0
+    while IFS= read -r leaf || [ -n "$leaf" ]; do
+      leaf=${leaf%$'\r'}
+      [ -n "$leaf" ] || continue
+      leaf_count=$((leaf_count + 1))
+      [ "$leaf_count" -le 24 ] || block "an MCP tool input with more than 24 path-like values cannot be inspected"
+      check_write_path "$leaf"
+    done <<< "$leaves"
     ;;
 esac
 
