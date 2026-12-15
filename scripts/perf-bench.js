@@ -22,11 +22,13 @@ const path = require("path");
 
 const ROOT = path.resolve(__dirname, "..");
 const argv = process.argv.slice(2);
+// indexOf("--x") is -1 when the flag is absent, and argv[-1 + 1] is the FIRST argument, not "no value".
+const optionValue = (name) => { const i = argv.indexOf(name); return i === -1 ? undefined : argv[i + 1]; };
 const outPath =
-  (argv[argv.indexOf("--out") + 1]) ||
+  optionValue("--out") ||
   path.join(ROOT, "docs", "practice", "perf-bench-2026-11-14", "perf-bench-raw.json");
-const SAMPLES = Number(argv[argv.indexOf("--samples") + 1]) || 7;
-const PHASE_SAMPLES = Number(argv[argv.indexOf("--phase-samples") + 1]) || 3;
+const SAMPLES = Number(optionValue("--samples")) || 7;
+const PHASE_SAMPLES = Number(optionValue("--phase-samples")) || 3;
 const NO_PARALLEL = argv.includes("--no-parallel");
 const GATES_ONLY = argv.includes("--gates-only");
 
@@ -138,12 +140,13 @@ async function main() {
 
   // 병렬 실험: 핵심 node 게이트 6종 동시 스폰 (in-process 병합 아님, 프로세스 분리 병렬)
   const parallelSet = [
-    { cmd: NODE, args: ["scripts/skill-audit.js"] },
-    { cmd: NODE, args: ["scripts/secret-scan.js"] },
-    { cmd: NODE, args: ["scripts/tree-exclude-check.js"] },
-    { cmd: NODE, args: ["scripts/handoff-lint.js"] },
-    { cmd: NODE, args: ["scripts/package-lint.js"] },
-    { cmd: NODE, args: ["scripts/design-channel-check.js", "code", "scripts"] },
+    // key = the name the same gate has in `phases` above, so the sequential sum looks the right result up.
+    { key: "gate:skill-audit", cmd: NODE, args: ["scripts/skill-audit.js"] },
+    { key: "gate:secret-scan", cmd: NODE, args: ["scripts/secret-scan.js"] },
+    { key: "gate:tree-exclude", cmd: NODE, args: ["scripts/tree-exclude-check.js"] },
+    { key: "gate:handoff-lint", cmd: NODE, args: ["scripts/handoff-lint.js"] },
+    { key: "gate:package-lint", cmd: NODE, args: ["scripts/package-lint.js"] },
+    { key: "gate:design-channel", cmd: NODE, args: ["scripts/design-channel-check.js", "code", "scripts"] },
   ];
   if (!NO_PARALLEL) {
     const parRuns = [];
@@ -155,8 +158,7 @@ async function main() {
       parStatus = Math.max(parStatus, ...codes.map((c) => c.code || 0));
     }
     const seqSum = parallelSet.map((j) => {
-      const k = "gate:" + j.args[0].split("/").pop().replace(".js", "");
-      return results[k] ? results[k].median : 0;
+      return results[j.key] ? results[j.key].median : 0;
     }).reduce((a, b) => a + b, 0);
     results["exp:병렬6게이트-동시"] = { ...statOf(parRuns), seqSumOfMedians: +seqSum.toFixed(2), status: parStatus };
   }

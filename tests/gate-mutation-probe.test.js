@@ -71,3 +71,13 @@ test("copy runs in isolation and detects modified input", () => {
     assert.match(outcome.stdout, /target \(one\)\./);
   } finally { fs.rmSync(parent, { recursive: true, force: true }); }
 });
+
+test("every built-in mutation still matches the real phase-gate.js exactly once", () => {
+  // The plans in the other tests are synthetic; this ties the shipped mutations to the shipped source.
+  const probe = require("../scripts/gate-mutation-probe.js");
+  const text = require("node:fs").readFileSync(require("node:path").join(__dirname, "..", probe.source), "utf8");
+  assert.ok(probe.mutations.length >= 3);
+  for (const m of probe.mutations) {
+    assert.doesNotThrow(() => probe.replaceOnce(text, m.from, m.to), `mutation ${m.name} no longer matches the source`);
+  }
+});

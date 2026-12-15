@@ -191,3 +191,31 @@ test("token-meter: strictly read-only — fixture file set unchanged after a run
     assert.deepEqual(listing(root), before, "no file created, removed, or restructured");
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
+
+test("token-meter: a counter only one host records is null for the other host, never NaN, and still sums in the grand total", () => {
+  const root = buildFixture();
+  try {
+    const rep = JSON.parse(run(root, "--json").stdout);
+    // Reasoning tokens exist only in codex logs: claude has no value to sum.
+    assert.equal(rep.hosts.claude.total.reasoning_output_tokens, null);
+    assert.equal(rep.hosts.codex.total.reasoning_output_tokens, 4);
+    assert.equal(rep.grand_total.reasoning_output_tokens, 4, "the codex value must not be lost to the claude rows");
+    assert.equal(rep.grand_total.input_tokens, rep.hosts.claude.total.input_tokens + rep.hosts.codex.total.input_tokens);
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+test("token-meter: lines that repeat one message.id (one per content block) count once", () => {
+  const root = buildFixture();
+  try {
+    const f = path.join(root, ".claude", "projects", "slug-a", `${UUID2}.jsonl`);
+    const usage = { input_tokens: 5, cache_read_input_tokens: 0, cache_creation_input_tokens: 0, output_tokens: 7 };
+    const block = (id) => JSON.stringify({ type: "assistant", message: { id, role: "assistant", usage } });
+    fs.writeFileSync(f, [block("msg_a"), block("msg_a"), block("msg_a"), block("msg_b"), claudeLine(usage)].join("\n") + "\n");
+    const rep = JSON.parse(run(root, "--json", "--host", "claude").stdout);
+    const row = rep.hosts.claude.selected.find((r) => r.session.includes(UUID2));
+    assert.equal(row.calls, 3, "msg_a once, msg_b once, the line without an id on its own");
+    assert.equal(row.input_tokens, 15);
+    assert.equal(row.output_tokens, 21);
+    assert.equal(row.duplicate_lines, 2);
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});

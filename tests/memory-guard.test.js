@@ -151,3 +151,15 @@ test("the guard refuses every token family the repository scan knows", () => {
     } finally { fs.rmSync(root, { recursive: true, force: true }); }
   }
 });
+
+test("a secret or date in the frontmatter is read like one in the body", () => {
+  const { root, write } = store();
+  try {
+    write("_index.md", "- [[a]]\n");
+    write("a.md", "---\ntoken: ghp_" + "a".repeat(36) + "\ndate: 2026-11-05\n---\nbody\n");
+    const r = run(root);
+    assert.equal(r.status, 1, r.stderr);
+    assert.match(r.stderr, /secret-shaped pattern/);
+    assert.doesNotMatch(r.stderr, /no ISO date/, "a dated frontmatter must count as dated");
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});

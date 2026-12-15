@@ -20,7 +20,7 @@ Input: a local HTML/CSS artifact (render source) plus a viewport reference scree
 ## Frame comparison (candidate signal, not a gate)
 
 - Reference must be **viewport-matched** (1440×900 screenshot, not fullPage). The script takes it at t≈0 (`--ref-out`).
-- Compare a frame of the recorded webm (extracted via ffmpeg, `--frame-out`, offset `--frame-time`) against the reference; PSNR computed in-repo (zero-dep PNG decode + 8-bit per-channel dB average, ffmpeg `psnr` semantics for rgb24).
+- Compare a frame of the recorded webm (extracted via ffmpeg, `--frame-out`, offset `--frame-time`) against the reference; PSNR computed in-repo (zero-dep PNG decode + 8-bit PSNR from the mean squared error over R, G, B, ffmpeg `psnr` average semantics for rgb24).
 - **First-paint variability (measured)**: frame 0 is captured from context creation and may predate the first paint — in v1.8.0 practice one run's frame 0 showed the unpainted background band (dark) while another's matched the reference (PSNR 40.39 dB). Use a stable `--frame-time` (e.g. ≥ 1 s) for the candidate signal; report frame 0 as measured, never silently swapped.
 - The PSNR threshold is a documented candidate value (v1.8.0 practice: ≥ 30 dB candidate-pass, set from the measured 40.39 dB stable-frame baseline); it is a signal for review, not a verdict. A low PSNR means "look", never "fail".
 

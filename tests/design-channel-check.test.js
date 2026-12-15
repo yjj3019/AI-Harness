@@ -125,3 +125,54 @@ test("design channel scorecard (C3 v1.7.0): UNKNOWN requires reason, metric must
   assert.equal(emptyBare.status, 1);
   assert.match(emptyBare.out, /no items/);
 });
+
+test("evidence: an unknown channel is a finding, not a pass", (t) => {
+  const f = tmp(t, "ev.json", JSON.stringify({ status: "SUCCESS" }));
+  const r = run(["evidence", "ppt", f]);
+  assert.equal(r.status, 1, r.out);
+  assert.match(r.out, /unknown channel "ppt"/);
+});
+
+test("scorecard: a missing label or a non-object item is a finding, not a pass or a crash", (t) => {
+  for (const items of [[{ metric: 5, evidence: "e" }], [null], [{ item: "  ", metric: 5, evidence: "e" }]]) {
+    const f = tmp(t, "sc.json", JSON.stringify(items));
+    const r = run(["scorecard", f]);
+    assert.equal(r.status, 1, JSON.stringify(items) + r.err);
+    assert.match(r.out, /item label missing|item is not an object/);
+  }
+});
+
+test("an unreadable input file exits 2 and invalid JSON exits 1, both without a stack trace", (t) => {
+  const bad = tmp(t, "bad.json", "{not json");
+  const cases = [[["scorecard", bad], 1], [["scorecard", path.join(path.dirname(bad), "absent.json")], 2]];
+  for (const [args, status] of cases) {
+    const r = run(args);
+    assert.equal(r.status, status, r.err);
+    assert.doesNotMatch(r.err, /\n\s+at /, "no stack trace");
+  }
+});
+
+test("code: a custom-property definition and a var() fallback are not bare colours; a literal colour still is", (t) => {
+  const f = tmp(t, "tokens.css", ":root { --bg: #1a1a1a; --line:#333; }\n.a { color: var(--fg, #fff); background: var(--bg); }\n");
+  assert.equal(run(["code", f]).status, 0);
+  const bad = tmp(t, "bare.css", ":root { --bg: #1a1a1a; }\n.dot { background: #444; }\n");
+  const r = run(["code", bad]);
+  assert.equal(r.status, 1);
+  assert.match(r.out, /bare color literal: #444/);
+  assert.doesNotMatch(r.out, /#1a1a1a/);
+});
+
+test("html: a font-family that is one token passes; a single literal family is still flagged", (t) => {
+  const f = tmp(t, "mono.html", "<style>.a { font-family: var(--mono); font-size: 14px; }</style>");
+  assert.equal(run(["html", f]).status, 0);
+  const bad = tmp(t, "one.html", "<style>.a { font-family: Arial; font-size: 14px; }</style>");
+  const r = run(["html", bad]);
+  assert.equal(r.status, 1);
+  assert.match(r.out, /single-family declaration/);
+});
+
+test("the shipped dashboard page passes both design checks", () => {
+  const page = path.join(__dirname, "..", "dashboard", "index.html");
+  assert.equal(run(["html", page]).status, 0);
+  assert.equal(run(["code", path.dirname(page)]).status, 0);
+});

@@ -4,6 +4,26 @@
 
 3.0.0 뒤에 병합된 변경(PR #71~#82)은 아직 버전 번호와 태그가 없어 PR 번호와 병합 커밋 날짜로 적는다. 태그는 `v1.9.0`까지 있다. 항목 본문은 작성 당시 기록 그대로다.
 
+## 3차 전체 소스 점검 (브랜치 `fix/audit-hardening-20261215`, run 25)
+
+읽기 전용 분석(서브에이전트 보고)에서 나온 항목을 실제 입력으로 다시 재현한 뒤 고쳤다. 재현되지 않은 항목은 고치지 않았다(`/bin/rm -rf ~`와 `/bin/cat .env`는 이미 막힌다; 보고의 통과는 Git Bash가 인자의 경로를 바꾼 탓이었다). 독립 리뷰가 찾은 회귀 3건(아래 표시)도 같은 방식으로 재현하고 고쳤다. 훅은 여전히 문자열 검사이고 보안 경계가 아니다.
+
+- 훅 `evidence-guard.sh`(Claude·Codex 동일):
+  - 경로의 `dir/..` 쌍을 접은 뒤 검사한다. 쓴 그대로의 경로와 접은 경로를 **둘 다** 검사하므로 이전에 막히던 것은 계속 막힌다(접는 것은 검사할 표기를 더할 뿐이다). 이전에는 `.github/x/../workflows/new.yml`, `docs/x/../attestations/a.json` 같은 경로로 서브에이전트가 신뢰 집합에 쓸 수 있었다. Bash·PowerShell 명령 문장의 같은 모양(`echo x > .github/zz/../workflows/n.yml`, `Set-Content docs\zz\..\attestations\a.json 1`)도 접어서 본다.
+  - 경로 안의 줄바꿈은 구성 요소의 일부로 남는다(`x\n/../.claude/hooks/new.sh`는 계속 거부; 접는 코드를 `read`로 짰던 첫 안이 이를 허용하던 회귀였고 리뷰 전에 고쳤다).
+  - MCP 도구 입력: 경로를 뜻하는 키(`path`, `file`, `dir`, `uri`, `url`, `dest`, `target`, `source`, `src`, `folder`, `location`, `output`, `name`)의 값과 `/`가 든 객체 키만 쓰기 경로처럼 검사한다(줄마다 하나). **동작 변화**: 서브에이전트는 MCP 파일 도구로 신뢰 집합 경로를 읽는 것도 막힌다(`docs/attestations/`, `.github/workflows/`). 그 밖의 키의 선택자·정규식·리비전(`.btn[disabled]`, `.*error.*`, `HEAD~1`)은 보통 글자다(첫 안은 모든 짧은 문자열을 검사해 이를 막았다: 리뷰 지적). 경로 값이 24개를 넘는 입력은 훅 제한 시간 안에 못 읽으므로 거부한다.
+- 훅 `block-destructive.sh`(Claude·Codex 동일):
+  - `rm -rf` 대상의 `name/..`를 접는다(`docs/../.git`, `build/..`). 접기도 추가 검사다: 쓴 그대로 막히던 `rm -rf /bin/../tmp/x`는 계속 막힌다(`/bin`이 링크일 수 있어 `/tmp/x`로 읽지 않는다). 숨김 항목 glob `.*`, `.?*`, `.??*`, `.[!.]*`, `.[^.]*`와 `.git`으로 풀릴 수 있는 이름(`.g*`, `.gi?`, `.[g]it`, `.git*`, `.{git,x}`)을 넓은 대상으로 본다. 경로 구분자가 없는 맨 이름만이라 `build/*`, `*.o`, `src/.g*`는 허용이다.
+  - 입력 리다이렉트로 읽는 `.env`를 막는다(`wc -l < .env`, `< .env cat`, `$(<.env)`, 붙여 쓴 `cat<.env`). here-string(`<<<`)은 파일이 아니라서 제외다. `<<EOF rm -rf ~`처럼 heredoc 표시가 명령 앞에 와도 명령 단어를 놓치지 않는다(`<`를 단어 끝으로 바꾼 첫 안이 이를 허용하던 회귀였다: 리뷰 지적).
+  - 내려받은 것을 셸·인터프리터로 넘기는 검사가 중간 단계(`| tee f | bash`)와 경로로 지정한 셸(`/bin/bash`, `/usr/bin/env bash`)도 본다. `||`는 파이프가 아니다(`curl -sf URL || bash ./restart.sh`는 허용: 첫 안의 오탐을 리뷰가 지적했다).
+  - PowerShell에서 대상 경로 없이 파이프로 받는 `Remove-Item -Recurse`는 앞 단계가 넓은 대상이면(사이에 `Where-Object`가 있어도) 막는다. `cd`·`Set-Location`의 인자는 대상으로 세지 않는다.
+  - 속도: 문자열을 한 글자씩 읽던 렉서가 연속 구간을 한 번에 복사하고, 훅은 `LC_ALL=C`로 바이트 단위로 읽는다. 11 KB 커밋 메시지에서 원본 4.5~12초, 수정본 2.7~3.8초(같은 기계, 편차 큼). 10초 훅 제한을 넘는 입력 크기는 줄었을 뿐 사라지지 않았다. 시간은 측정값으로만 남기고 테스트는 종료 코드만 본다(영어·한국어 장문 커밋 메시지는 허용).
+  - 접는 함수는 단어 분할로 쪼개고 음수 배열 첨자를 쓰지 않는다(macOS CI의 bash 3.2).
+- 스크립트: `token-meter.js`(한 호스트만 기록하는 합계가 NaN이던 것, 그리고 같은 `message.id`를 내용 블록마다 한 줄씩 적어 호출·토큰을 약 2배로 세던 것: 최근 세션 3개의 251·2199·2230줄 중 116·1265·1270줄이 같은 id와 같은 사용량을 반복했다), `perf-bench.js`(`--out` 없을 때 첫 인자를 경로로 읽던 것, 병렬 합계 키 불일치), `render-video.js`(값 없는 옵션, `--frame-time` 검증, 한 채널이 같을 때 틀리던 PSNR을 평균 제곱오차 방식으로), `memory-guard.js`(frontmatter 안의 시크릿·날짜), `design-channel-check.js`(알 수 없는 채널, 라벨 없는 항목, 잘못된 JSON과 파일 없음의 종료 코드, `--token: #hex` 정의와 `font-family: var(--x)`를 위반으로 세던 오탐), `gate-mutation-probe.js`(낡은 앵커)를 고쳤다. `docs/skill-catalog.md`를 다시 생성하고 `docs/compound-log-active.md`에 run 16~24의 교훈을 더했다.
+- 디자인 게이트: `tests/run-all.sh`의 `design-channel`은 `.css`/`.html`이 없는 `scripts/`만 보고 있었다. 실제 화면인 `dashboard/index.html`을 보는 단계 두 개(`design-dashboard`, `design-dashboard-html`)를 더했고(테스트 파일 하한 48 → 49), 이 화면의 `#444` 직접 색을 `--empty` 토큰으로, 13px 글자를 14px로 바꿨다.
+- 테스트: `tests/hooks.test.sh`(양쪽 훅 검사 추가; 전체 1122/1122), `tests/script-args.test.js`(새 파일), `tests/token-meter.test.js`, `tests/memory-guard.test.js`, `tests/design-channel-check.test.js`, `tests/gate-mutation-probe.test.js`. 새 스크립트 테스트는 수정 전 코드에서 실패하고, 새 훅 테스트는 원본 훅에서 22가지가 실패하는 것을 확인했다.
+- 고치지 않은 것(확인하지 못했거나 범위 밖): 훅 타임아웃 초과 시 호스트가 훅을 실패로 처리하는지 여부(호스트 동작), MCP 입력의 객체 키 중 `/`가 없는 경로와 JSON 문자열 안에 든 경로, 값의 줄바꿈 목록 외의 구분자, 위 "후속 정리"의 남은 한계 목록.
+
 ## 후속 정리 (브랜치 `fix/compound-cleanup-20261201`)
 
 - `tests/hooks.test.sh`: 역슬래시 3개 뒤 줄바꿈(허용·거부)과 따옴표 구분자 테스트를 추가했다. 어긋난 닫는 따옴표(`<<'EOF"`)는 셸 자체가 구문 오류로 보는 입력이라 훅을 바꾸지 않았다(훅 변경이 결과를 바꾸지 않음을 이전·이후 훅으로 확인했다).
