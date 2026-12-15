@@ -86,12 +86,15 @@ fold_dotdot_path() {
     out_n=${#out[@]}; last=
     [ "$out_n" -gt 0 ] && last=${out[$((out_n - 1))]}
     if [ "$part" = .. ] && [ "$out_n" -gt 0 ] && [ "$last" != .. ] && [[ $last != *: ]]; then
-      unset "out[$((out_n - 1))]"
+      # Rebuild instead of `unset`: bash 3.2 leaves a gap and the next `+=` can land past it.
+      if [ "$out_n" -le 1 ]; then out=(); else out=("${out[@]:0:$((out_n - 1))}"); fi
     elif [ -n "$part" ]; then
       out+=("$part")
     fi
   done
-  printf '%s%s' "$lead" "${out[*]-}"
+  local joined=
+  for part in ${out[@]+"${out[@]}"}; do joined+=${joined:+/}$part; done
+  printf '%s%s' "$lead" "$joined"
 }
 # The same fold for every word of a command text that holds a ".." (words split on blanks and newlines).
 fold_words() {
