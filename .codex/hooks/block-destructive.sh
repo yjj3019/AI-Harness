@@ -16,6 +16,9 @@ input=$(cat)
 # Windows jq's text-mode stdout can duplicate CR in embedded CRLF JSON strings.
 # Normalize doubled and ordinary CRLF to LF before lexing Bash continuations.
 cmd=$(printf '%s' "$input" | jq -r '.tool_input.command // empty' 2>/dev/null) || { echo "Blocked by .codex/hooks/block-destructive.sh: invalid hook input" >&2; exit 2; }
+# A command this long cannot be lexed inside the hook time limit; a hook that times out lets the call through
+# unless the host is told to block on failure, so refuse the text itself (bytes, LC_ALL=C).
+[ "${#cmd}" -le 32768 ] || { echo "Blocked by .codex/hooks/block-destructive.sh: command text longer than 32 KB cannot be inspected within the hook time limit" >&2; exit 2; }
 cmd=${cmd//$'\r\r\n'/$'\n'}
 cmd=${cmd//$'\r\n'/$'\n'}
 [ -n "$cmd" ] || exit 0

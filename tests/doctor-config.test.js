@@ -108,3 +108,21 @@ test("doctor rejects hook files reached through an external directory symlink", 
   assert.equal(result.status, 2);
   assert.match(result.stderr, /not a repository file/);
 });
+
+for (const [label, mutate] of [
+  ["a PreToolUse guard without onFailure block", s => { delete s.hooks.PreToolUse[0].hooks[0].onFailure; }],
+  ["a PreToolUse guard with onFailure continue", s => { s.hooks.PreToolUse[1].hooks[0].onFailure = "continue"; }],
+]) {
+  test("doctor rejects " + label + " (a timeout or crash would let the call through)", { skip: JQ_SKIP }, t => {
+    const { settings, run } = fixture(t);
+    mutate(settings);
+    const result = run();
+    assert.equal(result.status, 2, result.stderr);
+    assert.match(result.stderr, /needs "onFailure": "block"/);
+  });
+}
+
+test("the committed settings carry onFailure block on both PreToolUse guards", () => {
+  const s = JSON.parse(fs.readFileSync(path.join(source, ".claude/settings.json"), "utf8"));
+  for (const g of s.hooks.PreToolUse) for (const h of g.hooks) assert.equal(h.onFailure, "block", h.command);
+});

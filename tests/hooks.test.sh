@@ -422,6 +422,24 @@ for lang in ascii korean; do
   done
 done
 
+echo "== a command over 32 KB is refused by all four guards; one at the cap is still inspected =="
+# Built in temp files: the text is too long for a command-line argument on Windows. The cap exists because the
+# lexer cost grows faster than the length (measured: quote-dense input took 22 s at 32 KB and 84 s at 65 KB,
+# plain text 1 s), and a hook that times out is a refused call. Plain text at the cap must still pass.
+over_file=$(mktemp); cap_file=$(mktemp)
+{ printf 'echo '; head -c 32764 /dev/zero | tr '\0' 'a'; } > "$over_file"   # 32769 characters
+{ printf 'echo '; head -c 32763 /dev/zero | tr '\0' 'a'; } > "$cap_file"    # 32768 characters
+for pair in ".claude/hooks/block-destructive.sh:" ".codex/hooks/block-destructive.sh:" ".claude/hooks/evidence-guard.sh:auto" ".codex/hooks/evidence-guard.sh:auto"; do
+  hook=${pair%%:*}; hook_arg=${pair#*:}
+  got=$(jq -n --rawfile c "$over_file" '{tool_name:"Bash",agent_id:"x1",agent_type:"coding",tool_input:{command:$c}}' | bash "$hook" $hook_arg >/dev/null 2>&1; echo $?)
+  total=$((total + 1))
+  [ "$got" = 2 ] || { fails=$((fails + 1)); echo "FAIL $hook command over 32 KB: want 2 got $got"; }
+  got=$(jq -n --rawfile c "$cap_file" '{tool_name:"Bash",agent_id:"x1",agent_type:"coding",tool_input:{command:$c}}' | bash "$hook" $hook_arg >/dev/null 2>&1; echo $?)
+  total=$((total + 1))
+  [ "$got" = 0 ] || { fails=$((fails + 1)); echo "FAIL $hook command at exactly 32768 characters: want 0 got $got"; }
+done
+rm -f "$over_file" "$cap_file"
+
 echo "== Shell reads of .env secrets files, both hooks (the Read deny rule does not cover the shell) =="
 for hook in .claude/hooks/block-destructive.sh .codex/hooks/block-destructive.sh; do
   for cmd in 'cat .env' 'cat ./.env' 'type .env' 'Get-Content .env.production' 'grep KEY .env' 'head -n1 /app/.env' \
