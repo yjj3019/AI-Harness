@@ -439,6 +439,25 @@ for pair in ".claude/hooks/block-destructive.sh:" ".codex/hooks/block-destructiv
   [ "$got" = 0 ] || { fails=$((fails + 1)); echo "FAIL $hook command at exactly 32768 characters: want 0 got $got"; }
 done
 rm -f "$over_file" "$cap_file"
+# The cap counts bytes: 11000 Korean characters are 33000 bytes (a character-counting guard let them through),
+# 10000 Korean characters are 30000 bytes and stay inspectable. The text is written as bytes so the test file's own
+# encoding does not matter.
+ko_over=$(mktemp); ko_ok=$(mktemp); ko_unit=$(printf '\355\225\234')
+{ printf 'echo '; yes "$ko_unit" | head -n 11000 | tr -d '\n'; } > "$ko_over"
+{ printf 'echo '; yes "$ko_unit" | head -n 10000 | tr -d '\n'; } > "$ko_ok"
+for pair in ".claude/hooks/block-destructive.sh:" ".codex/hooks/block-destructive.sh:" ".claude/hooks/evidence-guard.sh:auto" ".codex/hooks/evidence-guard.sh:auto"; do
+  hook=${pair%%:*}; hook_arg=${pair#*:}
+  got=$(jq -n --rawfile c "$ko_over" '{tool_name:"Bash",agent_id:"x1",agent_type:"coding",tool_input:{command:$c}}' | bash "$hook" $hook_arg >/dev/null 2>&1; echo $?)
+  total=$((total + 1))
+  [ "$got" = 2 ] || { fails=$((fails + 1)); echo "FAIL $hook 33000 bytes of Korean text: want 2 got $got"; }
+done
+for pair in ".claude/hooks/evidence-guard.sh:auto" ".codex/hooks/evidence-guard.sh:auto"; do
+  hook=${pair%%:*}; hook_arg=${pair#*:}
+  got=$(jq -n --rawfile c "$ko_ok" '{tool_name:"Bash",agent_id:"x1",agent_type:"coding",tool_input:{command:$c}}' | bash "$hook" $hook_arg >/dev/null 2>&1; echo $?)
+  total=$((total + 1))
+  [ "$got" = 0 ] || { fails=$((fails + 1)); echo "FAIL $hook 30000 bytes of Korean text: want 0 got $got"; }
+done
+rm -f "$ko_over" "$ko_ok"
 
 echo "== Shell reads of .env secrets files, both hooks (the Read deny rule does not cover the shell) =="
 for hook in .claude/hooks/block-destructive.sh .codex/hooks/block-destructive.sh; do

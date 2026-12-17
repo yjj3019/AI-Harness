@@ -7,7 +7,7 @@
           {
             "type": "command",
             "command": "root=$(env -u GIT_DIR -u GIT_WORK_TREE -u GIT_COMMON_DIR -u GIT_INDEX_FILE git rev-parse --show-toplevel) || exit 2; \"$root/.codex/hooks/evidence-guard.sh\" auto",
-            "timeout": 10
+            "timeout": 30
           }
         ]
       },
@@ -17,7 +17,7 @@
           {
             "type": "command",
             "command": "root=$(env -u GIT_DIR -u GIT_WORK_TREE -u GIT_COMMON_DIR -u GIT_INDEX_FILE git rev-parse --show-toplevel) || exit 2; \"$root/.codex/hooks/block-destructive.sh\"",
-            "timeout": 10
+            "timeout": 30
           }
         ]
       }

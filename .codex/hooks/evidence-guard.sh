@@ -225,7 +225,9 @@ case "$tool" in
     ;;
   Bash | PowerShell)
     cmd=$(printf '%s' "$input" | jq -r '.tool_input.command // empty' 2>/dev/null) || block "invalid tool input"
-    [ "${#cmd}" -le 32768 ] || block "command text longer than 32 KB cannot be inspected within the hook time limit"
+    # Bytes, not characters: block-destructive.sh runs under LC_ALL=C, and 32768 Korean characters are about 96 KB.
+    cmd_bytes=$(LC_ALL=C; printf '%s' "${#cmd}")
+    [ "$cmd_bytes" -le 32768 ] || block "command text longer than 32 KB cannot be inspected within the hook time limit"
     check_command "$cmd"
     ;;
   mcp)
