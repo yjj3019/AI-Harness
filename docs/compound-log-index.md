@@ -81,3 +81,4 @@ Navigation only: read `docs/compound-log-active.md` first and the full `docs/com
 - [2026-12-01] Phase evidence-baseline run 23 - Lexical heredoc reader, shell fidelity, rejected attempts, gate process
 - [2026-12-01] Phase evidence-baseline run 24 - Archive and index parity, probing before shipping, report counts, test cost
 - [2026-12-15] Phase evidence-baseline run 25 - Additive folding, reviewer-found regressions, double counting, dead design gate
+- [2026-12-18] Phase evidence-baseline run 26 - Hook failure mode, length cap, doctor check

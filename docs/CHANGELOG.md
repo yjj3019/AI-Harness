@@ -4,6 +4,18 @@
 
 3.0.0 뒤에 병합된 변경(PR #71~#82)은 아직 버전 번호와 태그가 없어 PR 번호와 병합 커밋 날짜로 적는다. 태그는 `v1.9.0`까지 있다. 항목 본문은 작성 당시 기록 그대로다.
 
+## 훅 fail-open 차단 (브랜치 `fix/hook-fail-closed-20261218`, run 26)
+
+외부 분석(2026-12-18)의 P0-1을 저장소와 공식 문서로 확인한 뒤 고쳤다. Claude Code 훅 문서("Timeouts", "Exit code output")는 PreToolUse 훅이 시간 초과·0/2 외 종료·기동 실패를 하면 `onFailure: "block"`이 없는 한 도구 호출을 막지 않는다고 적는다(`onFailure`는 Claude Code 2.1.295 이상). 이 저장소의 두 PreToolUse 훅은 `timeout: 10`에 `onFailure`가 없었다.
+
+- 재현: 원래 `block-destructive.sh`에 65,537자 명령 하나(`echo aaaa...`)를 주면 5분 넘게 끝나지 않았다(직접 멈췄다). 시간 제한은 10초이므로, 긴 명령이면 가드가 끝나기 전에 시간 초과로 호출이 통과하는 경로가 있다. 실제 호스트에서 통과시키는 것은 재현하지 않았다(문서와 위 측정으로만 확인).
+- `.claude/settings.json`: 두 PreToolUse 훅에 `"onFailure": "block"`과 `"timeout": 30`을 넣었다. 가드가 죽거나 시간 초과되면 호출이 막힌다. **동작 변화**: 훅이 오류로 끝나면 메인 세션의 호출도 막힌다(전에는 통과). 가드를 고쳐야 할 때는 설정 파일을 직접 고치면 된다.
+- 양쪽 호스트의 `block-destructive.sh`와 `evidence-guard.sh`: 명령 텍스트가 64 KB(65,536자)를 넘으면 검사하지 않고 exit 2로 거부한다. 긴 정상 커밋 메시지는 11 KB 수준이라 영향이 없다.
+- `phase-gate.js doctor`: 두 PreToolUse 훅에 `onFailure: "block"`이 없으면 FAIL로 보고한다.
+- Codex(`.codex/hooks.json`): `onFailure`에 해당하는 필드는 확인하지 못해 바꾸지 않았다. 길이 제한만 적용했다(확인하지 못함).
+- 테스트: `tests/hooks.test.sh`(65,537자 명령을 네 가드가 모두 거부), `tests/doctor-config.test.js`(필드를 지우거나 `continue`로 두면 doctor 실패, 커밋된 설정은 두 훅 모두 `block`).
+- 확인하지 못한 것: 실제 호스트에서 시간 초과 시 호출이 막히는지(문서에 따른 기대), 64 KB 이하이지만 10~30초가 걸리는 명령의 존재 여부.
+
 ## 3차 전체 소스 점검 (브랜치 `fix/audit-hardening-20261215`, run 25)
 
 읽기 전용 분석(서브에이전트 보고)에서 나온 항목을 실제 입력으로 다시 재현한 뒤 고쳤다. 재현되지 않은 항목은 고치지 않았다(`/bin/rm -rf ~`와 `/bin/cat .env`는 이미 막힌다; 보고의 통과는 Git Bash가 인자의 경로를 바꾼 탓이었다). 독립 리뷰가 찾은 회귀 3건(아래 표시)도 같은 방식으로 재현하고 고쳤다. 훅은 여전히 문자열 검사이고 보안 경계가 아니다.

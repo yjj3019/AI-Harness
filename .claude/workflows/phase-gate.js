@@ -927,6 +927,14 @@ function checkClaudeDoctor(ok, bad) {
         bad(`${want}: expected ${event} matcher ${matcher} and exact command ${command}; path must be quoted`);
       } else {
         ok(`${want} registered`);
+        // A PreToolUse hook that times out, crashes or cannot start does not block the call unless the hook says
+        // `onFailure: "block"` (Claude Code 2.1.295+): without it the guard is fail-open.
+        if (event === "PreToolUse") {
+          const hook = groups.filter(g => g && g.matcher === matcher && Array.isArray(g.hooks))
+            .flatMap(g => g.hooks).find(h => h && h.type === "command" && h.command === command);
+          if (!hook || hook.onFailure !== "block")
+            bad(`${want}: PreToolUse hook needs "onFailure": "block"; without it a timeout or crash lets the call through`);
+        }
       }
       const f = path.join(ROOT, ".claude", "hooks", want);
       try {

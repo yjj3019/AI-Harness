@@ -422,6 +422,18 @@ for lang in ascii korean; do
   done
 done
 
+echo "== a command over 64 KB is refused by all four guards (a timed-out hook would let it through) =="
+# 65537 characters, built in a temp file: the text is too long for a command-line argument on Windows.
+over_file=$(mktemp)
+{ printf 'echo '; head -c 65532 /dev/zero | tr '\0' 'a'; } > "$over_file"
+for pair in ".claude/hooks/block-destructive.sh:" ".codex/hooks/block-destructive.sh:" ".claude/hooks/evidence-guard.sh:auto" ".codex/hooks/evidence-guard.sh:auto"; do
+  hook=${pair%%:*}; hook_arg=${pair#*:}
+  got=$(jq -n --rawfile c "$over_file" '{tool_name:"Bash",agent_id:"x1",agent_type:"coding",tool_input:{command:$c}}' | bash "$hook" $hook_arg >/dev/null 2>&1; echo $?)
+  total=$((total + 1))
+  [ "$got" = 2 ] || { fails=$((fails + 1)); echo "FAIL $hook command over 64 KB: want 2 got $got"; }
+done
+rm -f "$over_file"
+
 echo "== Shell reads of .env secrets files, both hooks (the Read deny rule does not cover the shell) =="
 for hook in .claude/hooks/block-destructive.sh .codex/hooks/block-destructive.sh; do
   for cmd in 'cat .env' 'cat ./.env' 'type .env' 'Get-Content .env.production' 'grep KEY .env' 'head -n1 /app/.env' \
