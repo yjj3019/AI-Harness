@@ -172,7 +172,7 @@ This file maintains a history of bugs, operational mistakes, and effective solut
 
 - **Issue/Risk**: Both PreToolUse guards ran with `timeout: 10` and no `onFailure`; the hooks documentation says a timed-out or crashed PreToolUse hook does not block the call unless `onFailure: "block"` is set. A 65,537-character command made the original `block-destructive.sh` run for more than 5 minutes.
 - **Root Cause**: Rounds of guard hardening (runs 22-25) widened what the lexical guard matches but never asked what the host does when the guard itself fails; the failure mode was a host default nobody had read.
-- **Resolution/Pattern**: Before hardening what a guard matches, read the host's failure behaviour for the guard itself and make the safe one explicit (`onFailure: "block"`), bound the input the guard accepts (64 KB), and add a doctor check that fails when the field is missing. Remaining risk: a crashing hook now blocks the main session too.
+- **Resolution/Pattern**: Before hardening what a guard matches, read the host's failure behaviour for the guard itself and make the safe one explicit (`onFailure: "block"`), bound the input the guard accepts (32 KB, chosen from measurements by input shape: quote-dense input took 22 s at 32 KB and 84 s at 65 KB, plain text 1 s, so a first cap of 64 KB did not bound the time and the review rejected it), and add a doctor check that fails when the field is missing. Remaining risk: a crashing or slow hook now blocks the main session too.
 
 ## Template for New Entries
 
