@@ -4,6 +4,15 @@
 
 3.0.0 뒤에 병합된 변경(PR #71~#82)은 아직 버전 번호와 태그가 없어 PR 번호와 병합 커밋 날짜로 적는다. 태그는 `v1.9.0`까지 있다. 항목 본문은 작성 당시 기록 그대로다.
 
+## 훅 길이 상한을 바이트로, Codex 시간 제한 30초 (브랜치 `fix/hook-bytes-codex-timeout-20261218`, run 27)
+
+PR #87 병합 뒤 외부 리뷰가 지적한 두 건을 저장소에서 확인하고 고쳤다.
+
+- `.codex/hooks.json`: 두 PreToolUse 훅의 `timeout`이 10이었다. 상한 32 KB의 근거인 실측(따옴표가 빽빽한 입력 32 KB에 22초)과 맞지 않아 30으로 올렸다. Codex가 시간 초과 시 막는지 통과시키는지는 여전히 확인하지 못했다.
+- 두 `evidence-guard.sh`: 길이를 `${#cmd}`로 재서 로케일이 UTF-8이면 문자 수였다(`block-destructive.sh`는 `LC_ALL=C`라 바이트). 한글 32,768자(약 96 KB)까지 통과했고 거부 메시지는 "32 KB"라고 했다. 이제 `LC_ALL=C`를 건 하위 셸에서 길이를 센다(전역으로 `LC_ALL=C`를 걸지 않는다: 정규식 동작이 바뀔 수 있다).
+- 테스트: 한글 33,000바이트는 네 가드가 모두 거부, 한글 30,000바이트는 두 `evidence-guard.sh`가 통과. 양성 대조: 고치기 전 `.claude/hooks/evidence-guard.sh`로 같은 테스트를 돌리면 "33000 bytes of Korean text: want 2 got 0"으로 실패한다. `tests/doctor-config.test.js`: 커밋된 Codex PreToolUse 훅의 `timeout`이 모두 30.
+- 확인하지 못한 것: macOS bash 3.2에서 `LC_ALL=C` 하위 셸의 `${#cmd}`가 바이트를 세는지(CI에서 확인), 긴 한글 입력에서 `evidence-guard.sh` 시간(65,000자 한글이 3초였던 측정만 있다).
+
 ## 훅 fail-open 차단 (브랜치 `fix/hook-fail-closed-20261218`, run 26)
 
 외부 분석(2026-12-18)의 P0-1을 저장소와 공식 문서로 확인한 뒤 고쳤다. Claude Code 훅 문서("Timeouts", "Exit code output")는 PreToolUse 훅이 시간 초과·0/2 외 종료·기동 실패를 하면 `onFailure: "block"`이 없는 한 도구 호출을 막지 않는다고 적는다(`onFailure`는 Claude Code 2.1.295 이상). 이 저장소의 두 PreToolUse 훅은 `timeout: 10`에 `onFailure`가 없었다.

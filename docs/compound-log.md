@@ -174,6 +174,12 @@ This file maintains a history of bugs, operational mistakes, and effective solut
 - **Root Cause**: Rounds of guard hardening (runs 22-25) widened what the lexical guard matches but never asked what the host does when the guard itself fails; the failure mode was a host default nobody had read.
 - **Resolution/Pattern**: Before hardening what a guard matches, read the host's failure behaviour for the guard itself and make the safe one explicit (`onFailure: "block"`), bound the input the guard accepts (32 KB, chosen from measurements by input shape: quote-dense input took 22 s at 32 KB and 84 s at 65 KB, plain text 1 s, so a first cap of 64 KB did not bound the time and the review rejected it), and add a doctor check that fails when the field is missing. Remaining risk: a crashing or slow hook now blocks the main session too.
 
+### [2026-12-18] Phase evidence-baseline run 27 - Length measured in bytes, Codex timeout
+
+- **Issue/Risk**: After PR #87, `evidence-guard.sh` still counted characters (a 32 KB cap let about 96 KB of Korean text through) and `.codex/hooks.json` kept `timeout: 10` while the cap was justified by a 22 s measurement.
+- **Root Cause**: The cap and its test were written for one guard and one input class (ASCII); the second guard and the other host were not checked against the same reasoning.
+- **Resolution/Pattern**: When a limit is added to several guards, check every guard's unit (bytes or characters) and timeout against the measurement that justifies it, and test with multibyte input; a test is only credible after it fails on the old code (it did: "33000 bytes of Korean text: want 2 got 0").
+
 ## Template for New Entries
 
 ### [YYYY-MM-DD] Phase X - [Category]

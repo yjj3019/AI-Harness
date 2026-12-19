@@ -126,3 +126,10 @@ test("the committed settings carry onFailure block on both PreToolUse guards", (
   const s = JSON.parse(fs.readFileSync(path.join(source, ".claude/settings.json"), "utf8"));
   for (const g of s.hooks.PreToolUse) for (const h of g.hooks) assert.equal(h.onFailure, "block", h.command);
 });
+
+test("the committed Codex PreToolUse hooks have the same 30 s room as the Claude ones", () => {
+  const h = JSON.parse(fs.readFileSync(path.join(source, ".codex/hooks.json"), "utf8"));
+  const pre = h.hooks.PreToolUse;
+  assert.ok(pre.length >= 2);
+  for (const g of pre) for (const x of g.hooks) assert.equal(x.timeout, 30, x.command);
+});
