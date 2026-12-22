@@ -180,6 +180,12 @@ This file maintains a history of bugs, operational mistakes, and effective solut
 - **Root Cause**: The cap and its test were written for one guard and one input class (ASCII); the second guard and the other host were not checked against the same reasoning.
 - **Resolution/Pattern**: When a limit is added to several guards, check every guard's unit (bytes or characters) and timeout against the measurement that justifies it, and test with multibyte input; a test is only credible after it fails on the old code (it did: "33000 bytes of Korean text: want 2 got 0").
 
+### [2026-12-22] Phase evidence-baseline run 28 - Guard freeze criteria and trust-set ask rules
+
+- **Issue/Risk**: Four rounds of lexical-guard hardening (runs 22-27) each cost a full Phase and added regressions, while six simple evasions stayed open; nothing stated when to stop, and edits to the gate's own trust set needed no human confirmation from the main session.
+- **Root Cause**: A guard that lexes shell text cannot be completed, and the stopping rule lived only in the maintainer's head.
+- **Resolution/Pattern**: Write the freeze criteria and the discarded options into DECISIONS (D14), and put the human checkpoint where the host enforces it (`permissions.ask` on the trust set) while stating plainly that it does not cover indirect Bash writes. Check the host's documented behaviour (precedence, modes, subagents) before relying on a rule.
+
 ## Template for New Entries
 
 ### [YYYY-MM-DD] Phase X - [Category]

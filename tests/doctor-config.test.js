@@ -133,3 +133,16 @@ test("the committed Codex PreToolUse hooks have the same 30 s room as the Claude
   assert.ok(pre.length >= 2);
   for (const g of pre) for (const x of g.hooks) assert.equal(x.timeout, 30, x.command);
 });
+
+test("the committed settings ask for confirmation before the gate's trust set is edited", () => {
+  const s = JSON.parse(fs.readFileSync(path.join(source, ".claude/settings.json"), "utf8"));
+  const ask = s.permissions && s.permissions.ask;
+  assert.ok(Array.isArray(ask), "permissions.ask is missing");
+  for (const rule of [
+    "Edit(/.claude/workflows/**)", "Edit(/.claude/hooks/**)", "Edit(/.claude/settings.json)",
+    "Edit(/.claude/required-test-command.json)", "Edit(/.codex/hooks/**)", "Edit(/.codex/hooks.json)",
+    "Edit(/.codex/config.toml)", "Edit(/.github/**)", "Edit(/tests/run-all.sh)",
+  ]) assert.ok(ask.includes(rule), rule);
+  // the deny rules for secrets stay in place
+  assert.ok(s.permissions.deny.includes("Read(./.env)"));
+});

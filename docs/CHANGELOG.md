@@ -4,6 +4,16 @@
 
 3.0.0 뒤에 병합된 변경(PR #71~#82)은 아직 버전 번호와 태그가 없어 PR 번호와 병합 커밋 날짜로 적는다. 태그는 `v1.9.0`까지 있다. 항목 본문은 작성 당시 기록 그대로다.
 
+## 어휘 가드 동결 기준과 신뢰 집합 편집 확인 (브랜치 `docs/guard-freeze-ask-20261222`, run 28)
+
+계획 2단계(외부 분석의 P0-2). 동작을 바꾸는 부분은 `.claude/settings.json`의 `permissions.ask` 하나다.
+
+- `docs/DECISIONS.md` D14: 어휘 가드 동결 기준(허용: 오탐, 크래시·지연, 호스트 계약 변화, 문서화된 범위의 결함 / 금지: 새 우회 패턴 확장)과 버린 선택지(샌드박스, 셸 파서 교체)를 근거와 함께 기록했다.
+- `.claude/settings.json`: `permissions.ask`에 신뢰 집합 9개 경로의 `Edit` 규칙(`.claude/workflows/`, `.claude/hooks/`, `.claude/settings.json`, `.claude/required-test-command.json`, `.codex/hooks/`, `.codex/hooks.json`, `.codex/config.toml`, `.github/`, `tests/run-all.sh`). 문서 기준: 모든 권한 모드에서 확인을 요구하고, `dontAsk`·`-p`에서는 거부한다.
+- **동작 변화**: 이 파일들을 Write/Edit로 고칠 때마다 사람의 확인이 필요하다. Phase를 돌리며 훅을 고치는 작업도 마찬가지다.
+- 테스트: `tests/doctor-config.test.js`가 커밋된 설정에 9개 규칙이 모두 있는지, 규칙 형식이 `Edit(/...)`인지 확인한다.
+- 확인하지 못한 것: 확인 창이 이 PC에서 실제로 뜨는지(새 세션에서 확인), Bash 간접 쓰기를 막지 못한다는 점은 문서 그대로다(D14 한계).
+
 ## 훅 길이 상한을 바이트로, Codex 시간 제한 30초 (브랜치 `fix/hook-bytes-codex-timeout-20261218`, run 27)
 
 PR #87 병합 뒤 외부 리뷰가 지적한 두 건을 저장소에서 확인하고 고쳤다.

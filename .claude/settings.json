@@ -4,6 +4,17 @@
       "Read(./.env)",
       "Read(./.env.*)",
       "Read(~/.harness/**)"
+    ],
+    "ask": [
+      "Edit(/.claude/workflows/**)",
+      "Edit(/.claude/hooks/**)",
+      "Edit(/.claude/settings.json)",
+      "Edit(/.claude/required-test-command.json)",
+      "Edit(/.codex/hooks/**)",
+      "Edit(/.codex/hooks.json)",
+      "Edit(/.codex/config.toml)",
+      "Edit(/.github/**)",
+      "Edit(/tests/run-all.sh)"
     ]
   },
   "hooks": {

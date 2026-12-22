@@ -93,3 +93,12 @@
 - 이유: ① noreply(`ID+username@users.noreply.github.com`)는 GitHub 공개 정형이고 numeric ID는 공개 정보 ② 필요 시 사용자 측 GitHub 설정("이메일 비공개 유지")으로 추가 차단 가능 — 저장소 밖 조치 ③ 재감사 트리거 3종 정의: (a) credential 의심 발견 즉시(패턴 재실행 + 해당 blob 전문 대조) (b) 새 바이너리 산출물 커밋 전(UTF-16 패스) (c) CI 로그에 환경변수 dump 단계 추가 시.
 - 한계: ① 바이너리 스캔은 ASCII + UTF-16LE 2인코딩만 커버 — 기타 인코딩/암호화 바이너리는 미검증(현재 바이너리 33개 = 세션 생성 산출물이라 리스크 낮음, 단 **미증명**) ② CI 로그는 최신 1 job(P2 macos, 581,842 B) 샘플만 ③ 패턴 커버리지 갭 실증 — 러너 호스트명 1종은 문서 정독으로 발견(패턴이 아님 → 정독 병행 필수) ④ fork/star 소셜 메타·Actions 전 run 로그·Security 설정은 범위 밖(잔존 위험 낮음).
 - 공개 CI 로그 잔존: F2/F3 원값은 공개 CI 로그에 유지된다(GitHub 인프라 — 재적출 불가·불요). 사용자 측 잔여 결정 = GitHub "이메일 비공개" 설정 (저장소 밖, 권고는 미수행 유지).
+
+## D14. 어휘 가드 동결 기준과 신뢰 집합 편집 확인 (run 28)
+
+- 선택: ① `block-destructive.sh`/`evidence-guard.sh`의 어휘(lexical) 가드를 **동결**한다. 허용하는 변경은 (a) 정상 명령을 막는 오탐, (b) 가드가 죽거나 0/2 외 코드로 끝나거나 느려서 호출을 막는 경우, (c) 호스트 계약 변화, (d) 이미 문서에 적힌 차단 범위를 테스트로 재현한 결함뿐이다. **새 우회 패턴을 막으려는 확장은 하지 않는다**(변수 간접 참조 `x=rm; $x`, `python3 -c`, `base64 -d | sh`, `node -e`, `perl -e system`, `git -c alias` 등). ② `.claude/settings.json`에 `permissions.ask`를 두어 게이트의 신뢰 집합(`.claude/workflows/`, `.claude/hooks/`, `.claude/settings.json`, `.claude/required-test-command.json`, `.codex/hooks/`, `.codex/hooks.json`, `.codex/config.toml`, `.github/`, `tests/run-all.sh`)을 파일 도구로 고치기 전에 사람의 확인을 받는다.
+- 버린 것 1: 어휘 가드의 우회 확대 계속. 근거: run 25 실측에서 간단한 우회 6가지는 개선 전후 모두 통과했고(훅은 보안 경계가 아니다), run 22~27의 가드 보강은 Phase 한 번(약 2시간)과 macOS 회귀·시간 초과 비용을 들였다. 어휘 분석으로 막을 수 있는 범위에는 한계가 있고, 비용은 입력 길이보다 빠르게 늘었다(따옴표가 빽빽한 입력: 16,000자 6.8초, 32,000자 22초, 65,000자 84초).
+- 버린 것 2: 내장 샌드박스 도입. Windows 지원이 확인되지 않았고 문서도 샌드박스를 "보안 경계가 아니다"라고 쓴다. `.claude/settings.unattended.example.json`의 예시만 유지한다. 설정 변경 없음.
+- 버린 것 3: 셸 파서(shfmt, mvdan/sh) 교체. 이 PC에 shfmt가 없고 설치 승인이 없다. 범위 밖.
+- 근거(문서, 2026-12-22 확인): 규칙 평가 순서는 deny → ask → allow이고, `permissions.ask`는 `acceptEdits`·`bypassPermissions`에서도 확인을 요구하며 `dontAsk`·`-p`에서는 거부한다. `Edit` 규칙은 Write/NotebookEdit 등 파일을 고치는 내장 도구에 적용된다. `/path`는 프로젝트 설정에서 프로젝트 디렉터리 기준이다. 서브에이전트는 부모의 권한 규칙을 상속한다.
+- 한계: ① 문서는 deny/ask 규칙을 "프로그램을 둘러싼 보안 경계가 아니다"라고 쓴다. Bash로 쓰는 경우는 출력 리다이렉트(`>`, `>>`, `2>`)와 `tee` 대상만 `Edit` 규칙 검사 범위에 든다. `python`, `node`, `sed -i` 같은 간접 쓰기는 이 규칙이 막지 못한다. 그 부분은 기존 훅(어휘 가드)과 CODEOWNERS(소유자 리뷰를 규칙셋이 요구할 때만)에 남는다. ② 이 PC에서 확인 창이 실제로 뜨는지는 확인하지 못했다(설정은 새 세션부터 읽힌다). ③ `permissions.ask`의 최소 Claude Code 버전은 문서에서 찾지 못했다. ④ 무인 실행(`-p`, `dontAsk`)에서는 신뢰 집합 편집이 거부된다(의도). ⑤ Phase를 돌릴 때 이 파일들을 고치는 모든 세션이 확인을 받는다(의도된 마찰).

@@ -83,3 +83,4 @@ Navigation only: read `docs/compound-log-active.md` first and the full `docs/com
 - [2026-12-15] Phase evidence-baseline run 25 - Additive folding, reviewer-found regressions, double counting, dead design gate
 - [2026-12-18] Phase evidence-baseline run 26 - Hook failure mode, length cap, doctor check
 - [2026-12-18] Phase evidence-baseline run 27 - Length measured in bytes, Codex timeout
+- [2026-12-22] Phase evidence-baseline run 28 - Guard freeze criteria and trust-set ask rules
